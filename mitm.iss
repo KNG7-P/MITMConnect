@@ -24,7 +24,7 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=admin
 CloseApplications=yes
 OutputBaseFilename=mitm-connect-setup-v1.2.0
-SetupIconFile=C:\Users\PB\Documents\Dev\New folder\MITMConnect\MITMConnect\icon.ico
+SetupIconFile={#SourcePath}\MITMConnect\icon.ico
 SolidCompression=yes
 WizardStyle=modern dynamic
 
@@ -35,7 +35,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "C:\Users\PB\Documents\Dev\New folder\MITMConnect\MITMConnect\bin\Release\net8.0-windows\win-x64\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#SourcePath}\MITMConnect\bin\Release\net8.0-windows\win-x64\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Registry]
 Root: HKA; Subkey: "Software\Classes\{#MyAppAssocExt}\OpenWithProgids"; ValueType: string; ValueName: "{#MyAppAssocKey}"; ValueData: ""; Flags: uninsdeletevalue
