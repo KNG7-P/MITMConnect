@@ -1,0 +1,1626 @@
+<Window x:Class="MITMConnect.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+        xmlns:tb="http://www.hardcodet.net/taskbar"
+        Title="MITM Connect" Height="740" Width="1010"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        WindowStartupLocation="CenterScreen"
+        TextElement.Foreground="#E2E8F0"
+        TextElement.FontWeight="Regular"
+        TextElement.FontSize="14"
+        TextOptions.TextFormattingMode="Ideal"
+        TextOptions.TextRenderingMode="Auto"
+        Closing="Window_Closing"
+        StateChanged="Window_StateChanged">
+
+    <!-- Native Windows Chrome to handle maximization and taskbar safety perfectly -->
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="60" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0"/>
+    </WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <ResourceDictionary>
+            <BooleanToVisibilityConverter x:Key="BoolToVis" />
+            
+            <!-- Custom Premium RadioButton Tab Style -->
+            <Style x:Key="MiniTab" TargetType="RadioButton">
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="Foreground" Value="#64748B"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="RadioButton">
+                            <Border x:Name="border" Background="{TemplateBinding Background}" CornerRadius="12" Margin="10,6" Height="56">
+                                <materialDesign:PackIcon x:Name="icon" Kind="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" Width="26" Height="26" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter TargetName="border" Property="Background" Value="#1E2235"/>
+                                    <Setter TargetName="icon" Property="Foreground" Value="#00E5FF"/>
+                                </Trigger>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="icon" Property="Foreground" Value="#E2E8F0"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- Premium Rounded ContextMenu Style for System Tray (Fully Redesigned) -->
+            <Style TargetType="ContextMenu">
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="BorderBrush" Value="#1E2442"/>
+                <Setter Property="BorderThickness" Value="1.5"/>
+                <Setter Property="Padding" Value="6"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ContextMenu">
+                            <Border Background="#0C0E1A"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="14">
+                                <Border.Effect>
+                                    <DropShadowEffect BlurRadius="18" Color="#000000" Opacity="0.6" ShadowDepth="4" Direction="270" RenderingBias="Performance"/>
+                                </Border.Effect>
+                                <StackPanel Margin="{TemplateBinding Padding}" IsItemsHost="True" KeyboardNavigation.TabNavigation="Cycle"/>
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- Sleek Separator Styling for ContextMenu -->
+            <Style TargetType="Separator">
+                <Setter Property="Background" Value="#1C2038"/>
+                <Setter Property="Height" Value="1"/>
+                <Setter Property="Margin" Value="6,4"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Separator">
+                            <Border Height="{TemplateBinding Height}"
+                                    Background="{TemplateBinding Background}"
+                                    Margin="{TemplateBinding Margin}"/>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- Custom MenuItem Styling for ContextMenu (Stunning hovered round cards) -->
+            <Style TargetType="MenuItem">
+                <Setter Property="Foreground" Value="#94A3B8"/>
+                <Setter Property="Padding" Value="12,8"/>
+                <Setter Property="FontSize" Value="13"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="MenuItem">
+                            <Border x:Name="ItemBorder" Background="Transparent" CornerRadius="8" Margin="4,2" Padding="{TemplateBinding Padding}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="28"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    
+                                    <!-- Icon Column -->
+                                    <ContentPresenter Grid.Column="0" x:Name="IconPresenter" ContentSource="Icon" HorizontalAlignment="Left" VerticalAlignment="Center" Width="18" Height="18"/>
+                                    
+                                    <!-- Text Column -->
+                                    <ContentPresenter Grid.Column="1" ContentSource="Header" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                </Grid>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="ItemBorder" Property="Background" Value="#161A30"/>
+                                    <Setter Property="Foreground" Value="#00E5FF"/>
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter Property="Foreground" Value="#475569"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- 1. CyberPrimaryButton Style (Neon Cyan Primary Action) -->
+            <Style x:Key="CyberPrimaryButton" TargetType="Button">
+                <Setter Property="Background" Value="#00E5FF"/>
+                <Setter Property="Foreground" Value="#090A10"/>
+                <Setter Property="FontWeight" Value="Black"/>
+                <Setter Property="FontSize" Value="13.5"/>
+                <Setter Property="Height" Value="40"/>
+                <Setter Property="Padding" Value="16,0"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="border" 
+                                    Background="{TemplateBinding Background}" 
+                                    BorderBrush="Transparent" 
+                                    BorderThickness="0" 
+                                    CornerRadius="12">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="border" Property="Background" Value="#00D4EC"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="border" Property="Background" Value="#00A7BA"/>
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter TargetName="border" Property="Background" Value="#1E2235"/>
+                                    <Setter Property="Foreground" Value="#475569"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- 2. CyberSecondaryButton Style (Dark-Slate / Cyber Neon-cyan hover border) -->
+            <Style x:Key="CyberSecondaryButton" TargetType="Button">
+                <Setter Property="Background" Value="#121526"/>
+                <Setter Property="Foreground" Value="#E2E8F0"/>
+                <Setter Property="BorderBrush" Value="#1C2038"/>
+                <Setter Property="BorderThickness" Value="1.5"/>
+                <Setter Property="FontWeight" Value="Bold"/>
+                <Setter Property="FontSize" Value="13"/>
+                <Setter Property="Height" Value="40"/>
+                <Setter Property="Padding" Value="16,0"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="border" 
+                                    Background="{TemplateBinding Background}" 
+                                    BorderBrush="{TemplateBinding BorderBrush}" 
+                                    BorderThickness="{TemplateBinding BorderThickness}" 
+                                    CornerRadius="12">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="border" Property="Background" Value="#1C2038"/>
+                                    <Setter TargetName="border" Property="BorderBrush" Value="#00E5FF"/>
+                                    <Setter Property="Foreground" Value="#00E5FF"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="border" Property="Background" Value="#0C0E1A"/>
+                                    <Setter TargetName="border" Property="BorderBrush" Value="#00B8D4"/>
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter TargetName="border" Property="Background" Value="#090A10"/>
+                                    <Setter TargetName="border" Property="BorderBrush" Value="#1C1F32"/>
+                                    <Setter Property="Foreground" Value="#475569"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- 3. CyberDangerButton Style (Solid Neon Red Action) -->
+            <Style x:Key="CyberDangerButton" TargetType="Button">
+                <Setter Property="Background" Value="#FF1744"/>
+                <Setter Property="Foreground" Value="#F8FAFC"/>
+                <Setter Property="FontWeight" Value="Black"/>
+                <Setter Property="FontSize" Value="13"/>
+                <Setter Property="Height" Value="40"/>
+                <Setter Property="Padding" Value="16,0"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="border" 
+                                    Background="{TemplateBinding Background}" 
+                                    BorderBrush="Transparent" 
+                                    BorderThickness="0" 
+                                    CornerRadius="12">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="border" Property="Background" Value="#FF3D60"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="border" Property="Background" Value="#D50000"/>
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter TargetName="border" Property="Background" Value="#1C0E15"/>
+                                    <Setter Property="Foreground" Value="#64748B"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- 4. CyberDangerOutlineButton Style (Neon Red Border / Hover fill) -->
+            <Style x:Key="CyberDangerOutlineButton" TargetType="Button">
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="Foreground" Value="#FF1744"/>
+                <Setter Property="BorderBrush" Value="#FF1744"/>
+                <Setter Property="BorderThickness" Value="1.5"/>
+                <Setter Property="FontWeight" Value="Bold"/>
+                <Setter Property="FontSize" Value="13"/>
+                <Setter Property="Height" Value="40"/>
+                <Setter Property="Padding" Value="16,0"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="border" 
+                                    Background="{TemplateBinding Background}" 
+                                    BorderBrush="{TemplateBinding BorderBrush}" 
+                                    BorderThickness="{TemplateBinding BorderThickness}" 
+                                    CornerRadius="12">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="border" Property="Background" Value="#11FF1744"/>
+                                    <Setter Property="Foreground" Value="#FF3D60"/>
+                                    <Setter TargetName="border" Property="BorderBrush" Value="#FF3D60"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="border" Property="Background" Value="#22FF1744"/>
+                                    <Setter Property="Foreground" Value="#D50000"/>
+                                    <Setter TargetName="border" Property="BorderBrush" Value="#D50000"/>
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter Property="Foreground" Value="#64748B"/>
+                                    <Setter TargetName="border" Property="BorderBrush" Value="#1C1F32"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- 5. CyberOutlineButton Style (Sleek Border / Hover slate background) -->
+            <Style x:Key="CyberOutlineButton" TargetType="Button">
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="Foreground" Value="#64748B"/>
+                <Setter Property="BorderBrush" Value="#1C1F32"/>
+                <Setter Property="BorderThickness" Value="1.5"/>
+                <Setter Property="FontWeight" Value="Bold"/>
+                <Setter Property="FontSize" Value="13"/>
+                <Setter Property="Height" Value="40"/>
+                <Setter Property="Padding" Value="16,0"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="border" 
+                                    Background="{TemplateBinding Background}" 
+                                    BorderBrush="{TemplateBinding BorderBrush}" 
+                                    BorderThickness="{TemplateBinding BorderThickness}" 
+                                    CornerRadius="12">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="border" Property="Background" Value="#121526"/>
+                                    <Setter Property="Foreground" Value="#94A3B8"/>
+                                    <Setter TargetName="border" Property="BorderBrush" Value="#2E3352"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="border" Property="Background" Value="#090A10"/>
+                                    <Setter Property="Foreground" Value="#64748B"/>
+                                    <Setter TargetName="border" Property="BorderBrush" Value="#1C1F32"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- 6. CyberCircularButton Style (Circular Floating Action Button) -->
+            <Style x:Key="CyberCircularButton" TargetType="Button">
+                <Setter Property="Background" Value="#121422"/>
+                <Setter Property="Foreground" Value="#00E5FF"/>
+                <Setter Property="BorderBrush" Value="#00E5FF"/>
+                <Setter Property="BorderThickness" Value="1.5"/>
+                <Setter Property="Width" Value="44"/>
+                <Setter Property="Height" Value="44"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="border" 
+                                    Background="{TemplateBinding Background}" 
+                                    BorderBrush="{TemplateBinding BorderBrush}" 
+                                    BorderThickness="{TemplateBinding BorderThickness}" 
+                                    CornerRadius="22">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="border" Property="Background" Value="#1C2038"/>
+                                    <Setter TargetName="border" Property="BorderBrush" Value="#00E5FF"/>
+                                    <Setter Property="Foreground" Value="#00D4EC"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="border" Property="Background" Value="#0C0E1A"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <Grid Background="Transparent">
+        <!-- System Tray Icon -->
+        <tb:TaskbarIcon x:Name="TrayIcon"
+                        IconSource="/icon.ico"
+                        ToolTipText="{Binding TrayToolTipText}"
+                        TrayLeftMouseUp="TrayIcon_LeftMouseUp">
+            <tb:TaskbarIcon.ContextMenu>
+                <ContextMenu x:Name="TrayContextMenu" Background="Transparent" BorderThickness="0" HasDropShadow="False">
+                    <ContextMenu.Template>
+                        <ControlTemplate TargetType="ContextMenu">
+                            <Border Background="#090A10" BorderBrush="#1C1F32" BorderThickness="1.5" CornerRadius="16" Width="180" Padding="8">
+                                <Border.Effect>
+                                    <DropShadowEffect BlurRadius="15" Color="#000000" Opacity="0.6" ShadowDepth="3" RenderingBias="Performance"/>
+                                </Border.Effect>
+                                
+                                <StackPanel>
+                                    <!-- Button 1: Show Dashboard -->
+                                    <Button Click="TrayShowBtn_Click" Style="{StaticResource CyberSecondaryButton}" Height="40" Margin="0,3" Padding="12,0" HorizontalContentAlignment="Stretch">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="30"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <materialDesign:PackIcon Grid.Column="0" Kind="ViewDashboardOutline" Foreground="#00E5FF" Width="18" Height="18" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="1" Text="Show Dashboard" Foreground="#F8FAFC" FontSize="12.5" FontWeight="Bold" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                        </Grid>
+                                    </Button>
+
+                                    <!-- Button 2: Dynamic Connection Toggle -->
+                                    <Button Click="TrayToggleBtn_Click" Command="{Binding DataContext.ToggleConnectionCommand, RelativeSource={RelativeSource TemplatedParent}}" Height="40" Margin="0,3" Padding="12,0" HorizontalContentAlignment="Stretch" FocusVisualStyle="{x:Null}">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource CyberPrimaryButton}">
+                                                <!-- Disconnected State -->
+                                                <Setter Property="Background" Value="#00E5FF"/>
+                                                <Setter Property="Foreground" Value="#090A10"/>
+                                                <Setter Property="Content">
+                                                    <Setter.Value>
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="30"/>
+                                                                <ColumnDefinition Width="*"/>
+                                                            </Grid.ColumnDefinitions>
+                                                            <materialDesign:PackIcon Grid.Column="0" Kind="Power" Foreground="#090A10" Width="18" Height="18" VerticalAlignment="Center"/>
+                                                            <TextBlock Grid.Column="1" Text="Connect" Foreground="#090A10" FontSize="12.5" FontWeight="Bold" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                                        </Grid>
+                                                    </Setter.Value>
+                                                </Setter>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding DataContext.IsConnected, RelativeSource={RelativeSource TemplatedParent}}" Value="True">
+                                                        <Setter Property="Background" Value="#FF1744"/>
+                                                        <Setter Property="Foreground" Value="#F8FAFC"/>
+                                                        <Setter Property="Content">
+                                                            <Setter.Value>
+                                                                <Grid>
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="30"/>
+                                                                        <ColumnDefinition Width="*"/>
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <materialDesign:PackIcon Grid.Column="0" Kind="PowerOff" Foreground="#F8FAFC" Width="18" Height="18" VerticalAlignment="Center"/>
+                                                                    <TextBlock Grid.Column="1" Text="Disconnect" Foreground="#F8FAFC" FontSize="12.5" FontWeight="Bold" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                                                </Grid>
+                                                            </Setter.Value>
+                                                        </Setter>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding DataContext.IsConnecting, RelativeSource={RelativeSource TemplatedParent}}" Value="True">
+                                                        <Setter Property="Background" Value="#121526"/>
+                                                        <Setter Property="Foreground" Value="#64748B"/>
+                                                        <Setter Property="IsEnabled" Value="False"/>
+                                                        <Setter Property="Content">
+                                                            <Setter.Value>
+                                                                <Grid>
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="30"/>
+                                                                        <ColumnDefinition Width="*"/>
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <materialDesign:PackIcon Grid.Column="0" Kind="Sync" Foreground="#64748B" Width="18" Height="18" VerticalAlignment="Center"/>
+                                                                    <TextBlock Grid.Column="1" Text="Connecting..." Foreground="#64748B" FontSize="12.5" FontWeight="Bold" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                                                </Grid>
+                                                            </Setter.Value>
+                                                        </Setter>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+
+                                    <!-- Button 3: Exit Application -->
+                                    <Button Click="TrayExitBtn_Click" Style="{StaticResource CyberDangerOutlineButton}" Height="40" Margin="0,3" Padding="12,0" HorizontalContentAlignment="Stretch">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="30"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <materialDesign:PackIcon Grid.Column="0" Kind="ExitToApp" Foreground="#FF1744" Width="18" Height="18" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="1" Text="Exit" Foreground="#FF1744" FontSize="12.5" FontWeight="Bold" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                        </Grid>
+                                    </Button>
+                                </StackPanel>
+                            </Border>
+                        </ControlTemplate>
+                    </ContextMenu.Template>
+                </ContextMenu>
+            </tb:TaskbarIcon.ContextMenu>
+        </tb:TaskbarIcon>
+
+        <!-- Main Window Container -->
+        <Border x:Name="MainBorder" Margin="30" CornerRadius="28" Background="#090A10" BorderBrush="#1C1F32" BorderThickness="1.5" MouseLeftButtonDown="Window_MouseDown">
+            <Border.Effect>
+                <!-- Lightweight drop shadow optimized for GPU rendering -->
+                <DropShadowEffect BlurRadius="20" Color="#000000" Opacity="0.7" ShadowDepth="4" Direction="270" RenderingBias="Performance"/>
+            </Border.Effect>
+
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="84"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Left Navigation Bar -->
+                <Border x:Name="LeftNavBarBorder" Grid.Column="0" Background="#0C0D15" CornerRadius="28,0,0,28" BorderBrush="#1C1F32" BorderThickness="0,0,1.5,0">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- Top Brand Icon -->
+                        <Image Grid.Row="0" Source="/logo.png" Width="42" Height="42" HorizontalAlignment="Center" Margin="0,28,0,0" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+
+                        <!-- Navigation Tabs (Six tabs) -->
+                        <StackPanel Grid.Row="1" VerticalAlignment="Center">
+                            <RadioButton Content="HomeVariant" Style="{StaticResource MiniTab}" IsChecked="True" x:Name="TabHome" ToolTip="Dashboard"/>
+                            <RadioButton Content="ServerNetwork" Style="{StaticResource MiniTab}" x:Name="TabGoogle" ToolTip="Google IP Switcher" Visibility="{Binding IsGoogleIpSwitcherEnabled, Converter={StaticResource BoolToVis}}"/>
+                            <RadioButton Content="Dns" Style="{StaticResource MiniTab}" x:Name="TabDns" ToolTip="DNS Server Switcher"/>
+                            <RadioButton Content="Terminal" Style="{StaticResource MiniTab}" x:Name="TabLogs" ToolTip="Connection &amp; System Logs"/>
+                            <RadioButton Content="Cog" Style="{StaticResource MiniTab}" x:Name="TabSettings" ToolTip="Settings"/>
+                            <RadioButton Content="CodeJson" Style="{StaticResource MiniTab}" x:Name="TabConfig" ToolTip="Advanced Configuration"/>
+                            <RadioButton Content="HeartPulse" Style="{StaticResource MiniTab}" x:Name="TabDiagnostics" ToolTip="Network Diagnostics"/>
+                        </StackPanel>
+
+                        <!-- Telegram Support Button -->
+                        <Button Grid.Row="2" Command="{Binding OpenTelegramCommand}" Style="{StaticResource CyberCircularButton}" Margin="0,0,0,32" ToolTip="Telegram Support">
+                            <materialDesign:PackIcon Kind="Send" Foreground="#00E5FF" Width="20" Height="20"/>
+                        </Button>
+                    </Grid>
+                </Border>
+
+                <!-- Main Content Pane -->
+                <Grid Grid.Column="1">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Top Header Bar -->
+                    <Grid Grid.Row="0" Margin="40,25,20,10" Panel.ZIndex="100">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="MITM" Foreground="#00E5FF" FontSize="22" FontWeight="Black"/>
+                            <TextBlock Text="CONNECT" Foreground="#F8FAFC" FontSize="22" FontWeight="Black" Margin="6,0,0,0"/>
+                        </StackPanel>
+                        
+                        <!-- Premium Customized Window Controls -->
+                        <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True">
+                            <Button Click="BtnMinimize_Click" Style="{StaticResource MaterialDesignIconForegroundButton}" Foreground="#64748B" Width="36" Height="36" ToolTip="Minimize">
+                                <materialDesign:PackIcon Kind="WindowMinimize" Width="18" Height="18"/>
+                            </Button>
+                            <Button x:Name="BtnMaximize" Click="BtnMaximize_Click" Style="{StaticResource MaterialDesignIconForegroundButton}" Foreground="#64748B" Width="36" Height="36" ToolTip="Maximize">
+                                <materialDesign:PackIcon x:Name="IconMaximize" Kind="WindowMaximize" Width="18" Height="18"/>
+                            </Button>
+                            <Button Click="BtnClose_Click" Style="{StaticResource MaterialDesignIconForegroundButton}" Foreground="#FF1744" Width="36" Height="36" ToolTip="Close to Tray">
+                                <materialDesign:PackIcon Kind="Close" Width="18" Height="18"/>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- 1. Home Dashboard View (Overlapping layouts fully fixed) -->
+                    <Grid x:Name="ViewHome" Grid.Row="1" Visibility="{Binding IsChecked, ElementName=TabHome, Converter={StaticResource BoolToVis}}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- Row 0: Center Connection Button and Logs -->
+                        <Grid Grid.Row="0" VerticalAlignment="Center">
+                            <StackPanel VerticalAlignment="Center">
+                                <!-- Glowing Status Header -->
+                                <TextBlock Text="{Binding StatusText}" FontSize="15" FontWeight="Black" HorizontalAlignment="Center">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="#64748B"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsConnected}" Value="True">
+                                                    <Setter Property="Foreground" Value="#00E5FF"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsConnecting}" Value="True">
+                                                    <Setter Property="Foreground" Value="#00E5FF"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+
+                                <!-- Glowing Switch Center Button -->
+                                <Grid HorizontalAlignment="Center" Width="220" Height="220" Margin="0,20,0,0">
+                                    <!-- Premium Rotating Glowing Connect Ring -->
+                                    <Ellipse Width="205" Height="205" Stroke="#00E5FF" StrokeThickness="3" StrokeDashArray="4 4" RenderTransformOrigin="0.5,0.5">
+                                        <Ellipse.RenderTransform>
+                                            <RotateTransform Angle="0"/>
+                                        </Ellipse.RenderTransform>
+                                        <Ellipse.Style>
+                                            <Style TargetType="Ellipse">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsConnecting}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                        <DataTrigger.EnterActions>
+                                                            <BeginStoryboard x:Name="RotationStoryboard">
+                                                                <Storyboard RepeatBehavior="Forever">
+                                                                    <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)" From="0" To="360" Duration="0:0:2.5"/>
+                                                                </Storyboard>
+                                                            </BeginStoryboard>
+                                                        </DataTrigger.EnterActions>
+                                                        <DataTrigger.ExitActions>
+                                                            <StopStoryboard BeginStoryboardName="RotationStoryboard"/>
+                                                        </DataTrigger.ExitActions>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Ellipse.Style>
+                                    </Ellipse>
+
+                                    <Button Command="{Binding ToggleConnectionCommand}" Width="170" Height="170" BorderThickness="2" FocusVisualStyle="{x:Null}">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource MaterialDesignFloatingActionLightButton}">
+                                                <!-- Disconnected State -->
+                                                <Setter Property="Background" Value="#0C0D15"/>
+                                                <Setter Property="BorderBrush" Value="#1C1F32"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsConnected}" Value="True">
+                                                        <Setter Property="Background" Value="#00E5FF"/>
+                                                        <Setter Property="BorderBrush" Value="#00E5FF"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsConnecting}" Value="True">
+                                                        <Setter Property="Background" Value="#0C0D15"/>
+                                                        <Setter Property="BorderBrush" Value="#1C1F32"/>
+                                                        <Setter Property="IsEnabled" Value="False"/>
+                                                    </DataTrigger>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter Property="BorderBrush" Value="#00E5FF"/>
+                                                    </Trigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                        
+                                        <materialDesign:PackIcon Width="76" Height="76" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <materialDesign:PackIcon.Style>
+                                                <Style TargetType="materialDesign:PackIcon">
+                                                    <!-- Disconnected State -->
+                                                    <Setter Property="Kind" Value="Power"/>
+                                                    <Setter Property="Foreground" Value="#00E5FF"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsConnected}" Value="True">
+                                                            <Setter Property="Kind" Value="ShieldCheck"/>
+                                                            <Setter Property="Foreground" Value="#090A10"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsConnecting}" Value="True">
+                                                            <Setter Property="Kind" Value="Wifi"/>
+                                                            <Setter Property="Foreground" Value="#64748B"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </materialDesign:PackIcon.Style>
+                                        </materialDesign:PackIcon>
+                                    </Button>
+                                </Grid>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Row 1: Bandwidth & Latency Status Cards (Perfect flat design with color-coded borders) -->
+                        <UniformGrid Grid.Row="1" Columns="3" VerticalAlignment="Bottom" Margin="30,0,30,30">
+                            
+                            <!-- LATENCY Card -->
+                            <Border Background="#0C0D15" CornerRadius="20" Margin="10" Padding="24" BorderBrush="#1E2235" BorderThickness="1.5">
+                                <StackPanel>
+                                    <materialDesign:PackIcon Kind="Radar" Foreground="#00E5FF" Width="26" Height="26"/>
+                                    <TextBlock Text="LATENCY" Foreground="#64748B" FontSize="11" FontWeight="Black" Margin="0,16,0,4"/>
+                                    <TextBlock Text="{Binding PingText}" Foreground="#F8FAFC" FontSize="26" FontWeight="Black"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- DOWNLOAD Card -->
+                            <Border Background="#0C0D15" CornerRadius="20" Margin="10" BorderBrush="#10B981" BorderThickness="1.5">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="*"/>
+                                    </Grid.RowDefinitions>
+                                    <StackPanel Grid.Row="0" Margin="24,24,24,0" Panel.ZIndex="1">
+                                        <materialDesign:PackIcon Kind="ArrowDownCircle" Foreground="#10B981" Width="26" Height="26"/>
+                                        <TextBlock Text="DOWNLOAD" Foreground="#64748B" FontSize="11" FontWeight="Black" Margin="0,16,0,4"/>
+                                        <TextBlock Text="{Binding DlSpeedText}" Foreground="#F8FAFC" FontSize="26" FontWeight="Black"/>
+                                        <TextBlock Text="{Binding DlTotalText}" Foreground="#475569" FontSize="11.5" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                    <Canvas x:Name="CanvasDL" Grid.Row="1" Height="62" Margin="16,8,16,16" VerticalAlignment="Bottom">
+                                        <Polygon x:Name="PolyDL" Stroke="#10B981" StrokeThickness="2" Fill="#1110B981"/>
+                                    </Canvas>
+                                </Grid>
+                            </Border>
+
+                            <!-- UPLOAD Card -->
+                            <Border Background="#0C0D15" CornerRadius="20" Margin="10" BorderBrush="#F43F5E" BorderThickness="1.5">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="*"/>
+                                    </Grid.RowDefinitions>
+                                    <StackPanel Grid.Row="0" Margin="24,24,24,0" Panel.ZIndex="1">
+                                        <materialDesign:PackIcon Kind="ArrowUpCircle" Foreground="#F43F5E" Width="26" Height="26"/>
+                                        <TextBlock Text="UPLOAD" Foreground="#64748B" FontSize="11" FontWeight="Black" Margin="0,16,0,4"/>
+                                        <TextBlock Text="{Binding UlSpeedText}" Foreground="#F8FAFC" FontSize="26" FontWeight="Black"/>
+                                        <TextBlock Text="{Binding UlTotalText}" Foreground="#475569" FontSize="11.5" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                    <Canvas x:Name="CanvasUL" Grid.Row="1" Height="62" Margin="16,8,16,16" VerticalAlignment="Bottom">
+                                        <Polygon x:Name="PolyUL" Stroke="#F43F5E" StrokeThickness="2" Fill="#11F43F5E"/>
+                                    </Canvas>
+                                </Grid>
+                            </Border>
+                        </UniformGrid>
+                    </Grid>
+
+                    <!-- 2. Google IP Switcher View (Highly stylized card grid) -->
+                    <Grid x:Name="ViewGoogle" Grid.Row="1" Visibility="{Binding IsChecked, ElementName=TabGoogle, Converter={StaticResource BoolToVis}}" Margin="40,0,40,40">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- Actions Bar Card -->
+                        <Border Grid.Row="0" Background="#0C0D15" CornerRadius="16" BorderBrush="#1C1F32" BorderThickness="1.5" Padding="20,16" Margin="0,0,0,16">
+                            <Grid>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <materialDesign:PackIcon Kind="Google" Foreground="#00E5FF" Width="24" Height="24" VerticalAlignment="Center"/>
+                                    <TextBlock Text="Google IP Switcher (Select Fastest for MITM)" Foreground="#F8FAFC" FontSize="14.5" FontWeight="Bold" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Button Command="{Binding SmartSelectGoogleIpCommand}" Content="SMART SELECT" Style="{StaticResource CyberPrimaryButton}" Height="36" Padding="16,0" Margin="0,0,10,0"/>
+                                    <Button Command="{Binding TestGoogleIpsCommand}" Content="TEST ALL PINGS" Style="{StaticResource CyberSecondaryButton}" Height="36" Padding="16,0"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- Google IP ListBox -->
+                        <Border Grid.Row="1" CornerRadius="20" BorderBrush="#1C1F32" BorderThickness="1.5" Background="#0C0D15" Padding="16">
+                            <ListBox ItemsSource="{Binding GoogleIps}" HorizontalContentAlignment="Stretch" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                        <Setter Property="Background" Value="Transparent"/>
+                                        <Setter Property="BorderThickness" Value="0"/>
+                                        <Setter Property="Padding" Value="0"/>
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="ListBoxItem">
+                                                    <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="#121422" CornerRadius="16" BorderBrush="#1E2235" BorderThickness="1.5" Margin="0,6" Padding="20,14">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+
+                                                <!-- IP Details (Left Align) -->
+                                                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left">
+                                                    <materialDesign:PackIcon Kind="ServerNetwork" Foreground="#00E5FF" Width="22" Height="22" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="{Binding Ip}" Foreground="#F8FAFC" FontSize="15" FontWeight="Bold" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                                                    
+                                                    <!-- Selected active badge -->
+                                                    <Border CornerRadius="6" Background="#1100E5FF" BorderBrush="#00E5FF" BorderThickness="1.2" Margin="14,0,0,0" Padding="8,3" VerticalAlignment="Center" Visibility="{Binding IsSelected, Converter={StaticResource BoolToVis}}">
+                                                        <TextBlock Text="ACTIVE" Foreground="#00E5FF" FontSize="10.5" FontWeight="Black"/>
+                                                    </Border>
+                                                </StackPanel>
+
+                                                <!-- Latency Status Badge (Right Align Stack) -->
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,24,0" HorizontalAlignment="Right">
+                                                    <ProgressBar IsIndeterminate="True" Width="14" Height="14" Foreground="#00E5FF" Margin="0,0,8,0" Visibility="{Binding IsTesting, Converter={StaticResource BoolToVis}}" Style="{StaticResource MaterialDesignCircularProgressBar}"/>
+                                                    <Border CornerRadius="8" Padding="12,6" BorderThickness="1">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="Background" Value="#1100E676"/>
+                                                                <Setter Property="BorderBrush" Value="#00E676"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding LatencyText}" Value="Timeout">
+                                                                        <Setter Property="Background" Value="#11FF1744"/>
+                                                                        <Setter Property="BorderBrush" Value="#FF1744"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding LatencyText}" Value="Not Tested">
+                                                                        <Setter Property="Background" Value="#1164748B"/>
+                                                                        <Setter Property="BorderBrush" Value="#64748B"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding IsTesting}" Value="True">
+                                                                        <Setter Property="Background" Value="#1100E5FF"/>
+                                                                        <Setter Property="BorderBrush" Value="#00E5FF"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                        
+                                                        <TextBlock Text="{Binding LatencyText}" FontSize="13" FontWeight="Bold" VerticalAlignment="Center">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Foreground" Value="#00E676"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding LatencyText}" Value="Timeout">
+                                                                            <Setter Property="Foreground" Value="#FF1744"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding LatencyText}" Value="Not Tested">
+                                                                            <Setter Property="Foreground" Value="#64748B"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding IsTesting}" Value="True">
+                                                                            <Setter Property="Foreground" Value="#00E5FF"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </Border>
+                                                </StackPanel>
+
+                                                <Button Grid.Column="2" Command="{Binding DataContext.SelectGoogleIpCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" Content="APPLY IP" Height="34" Padding="16,0" FontSize="11" FontWeight="Bold">
+                                                    <Button.Style>
+                                                        <Style TargetType="Button" BasedOn="{StaticResource CyberSecondaryButton}">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Button.Style>
+                                                </Button>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Border>
+                    </Grid>
+
+                    <!-- DNS Server Switcher View -->
+                    <Grid x:Name="ViewDns" Grid.Row="1" Visibility="{Binding IsChecked, ElementName=TabDns, Converter={StaticResource BoolToVis}}" Margin="40,0,40,40">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- Actions Bar Card -->
+                        <Border Grid.Row="0" Background="#0C0D15" CornerRadius="16" BorderBrush="#1C1F32" BorderThickness="1.5" Padding="20,16" Margin="0,0,0,16">
+                            <Grid>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <materialDesign:PackIcon Kind="Dns" Foreground="#FFD740" Width="24" Height="24" VerticalAlignment="Center"/>
+                                    <TextBlock Text="DNS Server Switcher (Select Fastest for Your ISP)" Foreground="#F8FAFC" FontSize="14.5" FontWeight="Bold" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Button Command="{Binding SmartSelectDnsCommand}" Content="SMART SELECT" Style="{StaticResource CyberPrimaryButton}" Height="36" Padding="16,0" Margin="0,0,10,0"/>
+                                    <Button Command="{Binding TestDnsServersCommand}" Content="TEST ALL DNS" Style="{StaticResource CyberSecondaryButton}" Height="36" Padding="16,0"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- DNS Server ListBox -->
+                        <Border Grid.Row="1" CornerRadius="20" BorderBrush="#1C1F32" BorderThickness="1.5" Background="#0C0D15" Padding="16">
+                            <ListBox ItemsSource="{Binding DnsServers}" HorizontalContentAlignment="Stretch" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                        <Setter Property="Background" Value="Transparent"/>
+                                        <Setter Property="Focusable" Value="False"/>
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="ListBoxItem">
+                                                    <ContentPresenter/>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Margin="0,0,0,8" CornerRadius="14" BorderThickness="1.5" Padding="16,12">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="#121422"/>
+                                                    <Setter Property="BorderBrush" Value="#1E2235"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                            <Setter Property="Background" Value="#0D1A2D"/>
+                                                            <Setter Property="BorderBrush" Value="#FFD740"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+
+                                                <!-- DNS Name + URL -->
+                                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <materialDesign:PackIcon Kind="ShieldCheck" Width="18" Height="18" VerticalAlignment="Center" Margin="0,0,8,0">
+                                                            <materialDesign:PackIcon.Style>
+                                                                <Style TargetType="materialDesign:PackIcon">
+                                                                    <Setter Property="Foreground" Value="#64748B"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                            <Setter Property="Foreground" Value="#FFD740"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </materialDesign:PackIcon.Style>
+                                                        </materialDesign:PackIcon>
+                                                        <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="Bold" VerticalAlignment="Center">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Foreground" Value="#F8FAFC"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                            <Setter Property="Foreground" Value="#FFD740"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </StackPanel>
+                                                    <TextBlock Text="{Binding DohUrl}" Foreground="#64748B" FontSize="11" Margin="26,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                                </StackPanel>
+
+                                                <!-- Latency Badge -->
+                                                <Border Grid.Column="1" CornerRadius="8" Padding="12,5" Margin="10,0" VerticalAlignment="Center">
+                                                    <Border.Style>
+                                                        <Style TargetType="Border">
+                                                            <Setter Property="Background" Value="#1164748B"/>
+                                                            <Setter Property="BorderBrush" Value="#64748B"/>
+                                                            <Setter Property="BorderThickness" Value="1"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsTesting}" Value="True">
+                                                                    <Setter Property="Background" Value="#11FFD740"/>
+                                                                    <Setter Property="BorderBrush" Value="#FFD740"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Border.Style>
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <ProgressBar IsIndeterminate="True" Width="12" Height="12" Foreground="#FFD740" Margin="0,0,6,0">
+                                                            <ProgressBar.Style>
+                                                                <Style TargetType="ProgressBar" BasedOn="{StaticResource MaterialDesignCircularProgressBar}">
+                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsTesting}" Value="True">
+                                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </ProgressBar.Style>
+                                                        </ProgressBar>
+                                                        <TextBlock Text="{Binding LatencyText}" FontSize="12" FontWeight="Bold">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Foreground" Value="#64748B"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsTesting}" Value="True">
+                                                                            <Setter Property="Foreground" Value="#FFD740"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </StackPanel>
+                                                </Border>
+
+                                                <!-- Apply Button -->
+                                                <Button Grid.Column="2" Command="{Binding DataContext.SelectDnsCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" Content="APPLY" Height="34" Padding="16,0" FontSize="11" FontWeight="Bold">
+                                                    <Button.Style>
+                                                        <Style TargetType="Button" BasedOn="{StaticResource CyberOutlineButton}">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                    <Setter Property="BorderBrush" Value="#FFD740"/>
+                                                                    <Setter Property="Foreground" Value="#FFD740"/>
+                                                                    <Setter Property="Content" Value="✓ ACTIVE"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Button.Style>
+                                                </Button>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Border>
+
+                        <!-- Custom DNS Input -->
+                        <Border Grid.Row="2" Background="#0C0D15" CornerRadius="16" BorderBrush="#1C1F32" BorderThickness="1.5" Padding="20,16" Margin="0,16,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0">
+                                    <materialDesign:PackIcon Kind="PencilOutline" Foreground="#FFD740" Width="20" Height="20" VerticalAlignment="Center"/>
+                                    <TextBlock Text="Custom DoH:" Foreground="#F8FAFC" FontSize="13" FontWeight="Bold" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                </StackPanel>
+                                <TextBox Grid.Column="1" Text="{Binding CustomDnsUrl, UpdateSourceTrigger=PropertyChanged}" Background="#121422" Foreground="#F8FAFC" Padding="12,8" BorderBrush="#1C1F32" BorderThickness="1" FontSize="13" VerticalAlignment="Center">
+                                    <TextBox.Resources>
+                                        <Style TargetType="Border">
+                                            <Setter Property="CornerRadius" Value="10"/>
+                                        </Style>
+                                    </TextBox.Resources>
+                                </TextBox>
+                                <Button Grid.Column="2" Command="{Binding ApplyCustomDnsCommand}" Content="APPLY CUSTOM" Style="{StaticResource CyberPrimaryButton}" Height="36" Padding="16,0" Margin="12,0,0,0"/>
+                            </Grid>
+                        </Border>
+                    </Grid>
+
+                    <!-- 3. Friendly Settings View -->
+                    <Grid x:Name="ViewSettings" Grid.Row="1" Visibility="{Binding IsChecked, ElementName=TabSettings, Converter={StaticResource BoolToVis}}" Margin="40,0,40,40">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- Settings Form Card -->
+                        <Border Grid.Row="0" CornerRadius="20" BorderBrush="#1C1F32" BorderThickness="1.5" Background="#0C0D15" Padding="30">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <StackPanel>
+                                    <!-- Header -->
+                                    <TextBlock Text="GENERAL TUNNEL CONFIGURATION" Foreground="#00E5FF" FontSize="12" FontWeight="Black" Margin="0,0,0,24"/>
+
+                                    <!-- 1. Proxy Inbound Port -->
+                                    <TextBlock Text="Local Port (Proxy Inbound)" Foreground="#64748B" FontSize="11" FontWeight="Bold" Margin="0,0,0,8"/>
+                                    <TextBox Text="{Binding ProxyPort, UpdateSourceTrigger=PropertyChanged}" Background="#121422" Foreground="#F8FAFC" Padding="14,10" BorderBrush="#1C1F32" BorderThickness="1" Margin="0,0,0,24" FontSize="14.5" FontWeight="Bold">
+                                        <TextBox.Resources>
+                                            <Style TargetType="Border">
+                                                <Setter Property="CornerRadius" Value="10" />
+                                            </Style>
+                                        </TextBox.Resources>
+                                    </TextBox>
+
+                                    <!-- 2. LogLevel Selection -->
+                                    <TextBlock Text="Core Logging Level" Foreground="#64748B" FontSize="11" FontWeight="Bold" Margin="0,0,0,8"/>
+                                    <ComboBox ItemsSource="{Binding LogLevels}" SelectedItem="{Binding SelectedLogLevel}" Background="#121422" Foreground="#F8FAFC" Padding="14,10" BorderBrush="#1C1F32" BorderThickness="1" Margin="0,0,0,24" FontSize="14">
+                                        <ComboBox.Resources>
+                                            <Style TargetType="Border">
+                                                <Setter Property="CornerRadius" Value="10" />
+                                            </Style>
+                                        </ComboBox.Resources>
+                                    </ComboBox>
+
+                                    <Separator Background="#1C1F32" Height="1" Margin="0,8,0,24"/>
+
+                                    <!-- 3. Logging Switches -->
+                                    <TextBlock Text="DETAILED SYSTEM SWITCHES" Foreground="#00E5FF" FontSize="12" FontWeight="Black" Margin="0,0,0,20"/>
+
+                                    <!-- Google IP Switcher Toggle -->
+                                    <Grid Margin="0,0,0,16">
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="Enable Google IP Switcher" Foreground="#F8FAFC" FontSize="13.5" FontWeight="Bold"/>
+                                            <TextBlock Text="Use this during internet outages when Google is blocked. Enables the IP Switcher tab." Foreground="#64748B" FontSize="11.5" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                        <ToggleButton IsChecked="{Binding IsGoogleIpSwitcherEnabled}" Style="{StaticResource MaterialDesignSwitchToggleButton}" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="#00E5FF"/>
+                                    </Grid>
+
+                                    <!-- DNS Logging Toggle -->
+                                    <Grid Margin="0,0,0,16">
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="DNS Query Logging" Foreground="#F8FAFC" FontSize="13.5" FontWeight="Bold"/>
+                                            <TextBlock Text="Log all resolved hosts inside Xray debug console." Foreground="#64748B" FontSize="11.5" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                        <ToggleButton IsChecked="{Binding DnsLogEnabled}" Style="{StaticResource MaterialDesignSwitchToggleButton}" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="#00E5FF"/>
+                                    </Grid>
+
+                                    <!-- Access Logging Toggle -->
+                                    <Grid Margin="0,0,0,16">
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="Access Connection Logging" Foreground="#F8FAFC" FontSize="13.5" FontWeight="Bold"/>
+                                            <TextBlock Text="Log all proxy access details into a local access.log file." Foreground="#64748B" FontSize="11.5" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                        <ToggleButton IsChecked="{Binding AccessLogEnabled}" Style="{StaticResource MaterialDesignSwitchToggleButton}" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="#00E5FF"/>
+                                    </Grid>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Border>
+
+                        <!-- Action Buttons -->
+                        <Grid Grid.Row="1" Margin="0,24,0,0">
+                            <!-- Left: Certificate Management -->
+                            <Button Command="{Binding UninstallCertCommand}" HorizontalAlignment="Left" Content="UNINSTALL CERTIFICATE" Style="{StaticResource CyberDangerOutlineButton}" Width="220" Height="45" ToolTip="Remove the local Root CA from Windows trust store and delete the key files."/>
+                            
+                            <!-- Right: Save Settings -->
+                            <Button Command="{Binding SaveEasySettingsCommand}" Content="APPLY SETTINGS" Style="{StaticResource CyberPrimaryButton}" HorizontalAlignment="Right" Width="220" Height="45"/>
+                        </Grid>
+                    </Grid>
+
+                    <!-- 4. Advanced Json Configuration View -->
+                    <Grid x:Name="ViewConfig" Grid.Row="1" Visibility="{Binding IsChecked, ElementName=TabConfig, Converter={StaticResource BoolToVis}}" Margin="40,0,40,40">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- Code Editor Area -->
+                        <Border Grid.Row="0" CornerRadius="20" BorderBrush="#1C1F32" BorderThickness="1.5" Background="#0C0D15">
+                            <TextBox Text="{Binding JsonConfigText, UpdateSourceTrigger=PropertyChanged}" Background="Transparent" Foreground="#00E5FF" BorderThickness="0" AcceptsReturn="True" 
+                                     VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Padding="25" FontFamily="Consolas" FontSize="13.5" TextWrapping="NoWrap"/>
+                        </Border>
+
+                        <!-- Utility Action Buttons -->
+                        <Grid Grid.Row="1" Margin="0,24,0,0">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                                <Button Command="{Binding RestoreDefaultCommand}" Content="RESTORE DEFAULT" Style="{StaticResource CyberOutlineButton}" Width="180" Height="45" Margin="0,0,16,0"/>
+                                <Button Command="{Binding UpdateConfigFromGithubCommand}" Width="230" Height="45">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource CyberSecondaryButton}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsUpdatingConfig}" Value="True">
+                                                    <Setter Property="IsEnabled" Value="False"/>
+                                                    <Setter Property="Opacity" Value="0.6"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                    <StackPanel Orientation="Horizontal">
+                                        <ProgressBar IsIndeterminate="True" Width="16" Height="16" Foreground="#00E5FF" Margin="0,0,8,0" Style="{StaticResource MaterialDesignCircularProgressBar}">
+                                            <ProgressBar.Visibility>
+                                                <Binding Path="IsUpdatingConfig" Converter="{StaticResource BoolToVis}"/>
+                                            </ProgressBar.Visibility>
+                                        </ProgressBar>
+                                        <TextBlock VerticalAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Text" Value="UPDATE FROM GITHUB"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsUpdatingConfig}" Value="True">
+                                                            <Setter Property="Text" Value="UPDATING..."/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                            <Button Command="{Binding SaveSettingsCommand}" Content="SAVE SETTINGS" Style="{StaticResource CyberPrimaryButton}" Width="220" Height="45" HorizontalAlignment="Right"/>
+                        </Grid>
+                    </Grid>
+
+                    <!-- 5. Dedicated Connection and System Logs View -->
+                    <Grid x:Name="ViewLogs" Grid.Row="1" Visibility="{Binding IsChecked, ElementName=TabLogs, Converter={StaticResource BoolToVis}}" Margin="40,0,40,40">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- Actions Bar Card -->
+                        <Border Grid.Row="0" Background="#0C0D15" CornerRadius="16" BorderBrush="#1C1F32" BorderThickness="1.5" Padding="20,16" Margin="0,0,0,16">
+                            <Grid>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <materialDesign:PackIcon Kind="Terminal" Foreground="#00E5FF" Width="24" Height="24" VerticalAlignment="Center"/>
+                                    <TextBlock Text="System Console &amp; Core Output Logs" Foreground="#F8FAFC" FontSize="14.5" FontWeight="Bold" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                                </StackPanel>
+                                <Button Command="{Binding ClearLogsCommand}" Content="CLEAR LOGS" Style="{StaticResource CyberDangerButton}" HorizontalAlignment="Right" Height="36" Padding="16,0"/>
+                            </Grid>
+                        </Border>
+
+                        <!-- Console Border -->
+                        <Border Grid.Row="1" CornerRadius="20" BorderBrush="#1C1F32" BorderThickness="1.5" Background="#0C0D15">
+                            <TextBox Text="{Binding LogHistoryText, Mode=OneWay}" Background="Transparent" Foreground="#E2E8F0" BorderThickness="0" IsReadOnly="True" AcceptsReturn="True" 
+                                     VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Padding="25" FontFamily="Consolas" FontSize="13.5" TextWrapping="NoWrap"
+                                     x:Name="ConsoleLogBox" TextChanged="ConsoleLogBox_TextChanged"/>
+                        </Border>
+                    </Grid>
+
+                    <!-- 6. Network Diagnostics View (Stunning neon-punk design) -->
+                    <Grid x:Name="ViewDiagnostics" Grid.Row="1" Visibility="{Binding IsChecked, ElementName=TabDiagnostics, Converter={StaticResource BoolToVis}}" Margin="40,0,40,40">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        
+                        <Grid Grid.Row="0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="3.2*"/>
+                                <ColumnDefinition Width="2*"/>
+                            </Grid.ColumnDefinitions>
+                            
+                            <!-- Left Side Checkmarks Card -->
+                            <Border Grid.Column="0" CornerRadius="20" BorderBrush="#1C1F32" BorderThickness="1.5" Background="#0C0D15" Padding="24" Margin="0,0,16,0">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                    <StackPanel>
+                                        <!-- Header -->
+                                        <TextBlock Text="DIAGNOSTICS CHECKLIST" Foreground="#00E5FF" FontSize="12" FontWeight="Black" Margin="0,0,0,20"/>
+                                        
+                                        <!-- Test 1: Xray Core Executable -->
+                                        <Border Background="#121422" CornerRadius="16" BorderBrush="#1E2235" BorderThickness="1.5" Margin="0,0,0,12" Padding="16,12">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <materialDesign:PackIcon Grid.Column="0" Kind="Cpu64Bit" Foreground="#64748B" Width="22" Height="22" VerticalAlignment="Center"/>
+                                                <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="Xray Core Binary" Foreground="#F8FAFC" FontSize="13.5" FontWeight="Bold"/>
+                                                    <TextBlock Text="Checks if xray.exe exists in Core folder" Foreground="#64748B" FontSize="11" Margin="0,1,0,0"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <ProgressBar IsIndeterminate="True" Width="14" Height="14" Foreground="#00E5FF" Margin="0,0,8,0">
+                                                        <ProgressBar.Style>
+                                                            <Style TargetType="ProgressBar" BasedOn="{StaticResource MaterialDesignCircularProgressBar}">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding DiagCoreStatus}" Value="Checking...">
+                                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </ProgressBar.Style>
+                                                    </ProgressBar>
+                                                    <Border CornerRadius="8" Padding="10,5" BorderThickness="1">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="Background" Value="#1164748B"/>
+                                                                <Setter Property="BorderBrush" Value="#64748B"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding DiagCoreStatus}" Value="Checking...">
+                                                                        <Setter Property="Background" Value="#1100E5FF"/>
+                                                                        <Setter Property="BorderBrush" Value="#00E5FF"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding DiagCoreStatus}" Value="Passed">
+                                                                        <Setter Property="Background" Value="#1100E676"/>
+                                                                        <Setter Property="BorderBrush" Value="#00E676"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding DiagCoreStatus}" Value="Failed">
+                                                                        <Setter Property="Background" Value="#11FF1744"/>
+                                                                        <Setter Property="BorderBrush" Value="#FF1744"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                        <TextBlock FontSize="11.5" FontWeight="Black" VerticalAlignment="Center">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Text" Value="PENDING"/>
+                                                                    <Setter Property="Foreground" Value="#64748B"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding DiagCoreStatus}" Value="Checking...">
+                                                                            <Setter Property="Text" Value="SCANNING"/>
+                                                                            <Setter Property="Foreground" Value="#00E5FF"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding DiagCoreStatus}" Value="Passed">
+                                                                            <Setter Property="Text" Value="PASSED"/>
+                                                                            <Setter Property="Foreground" Value="#00E676"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding DiagCoreStatus}" Value="Failed">
+                                                                            <Setter Property="Text" Value="FAILED"/>
+                                                                            <Setter Property="Foreground" Value="#FF1744"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                        
+                                        <!-- Test 2: Local Port Availability -->
+                                        <Border Background="#121422" CornerRadius="16" BorderBrush="#1E2235" BorderThickness="1.5" Margin="0,0,0,12" Padding="16,12">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <materialDesign:PackIcon Grid.Column="0" Kind="Ethernet" Foreground="#64748B" Width="22" Height="22" VerticalAlignment="Center"/>
+                                                <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="Proxy Inbound Port" Foreground="#F8FAFC" FontSize="13.5" FontWeight="Bold"/>
+                                                    <TextBlock Text="Verifies proxy port is free of conflicts" Foreground="#64748B" FontSize="11" Margin="0,1,0,0"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <ProgressBar IsIndeterminate="True" Width="14" Height="14" Foreground="#00E5FF" Margin="0,0,8,0">
+                                                        <ProgressBar.Style>
+                                                            <Style TargetType="ProgressBar" BasedOn="{StaticResource MaterialDesignCircularProgressBar}">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding DiagPortStatus}" Value="Checking...">
+                                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </ProgressBar.Style>
+                                                    </ProgressBar>
+                                                    <Border CornerRadius="8" Padding="10,5" BorderThickness="1">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="Background" Value="#1164748B"/>
+                                                                <Setter Property="BorderBrush" Value="#64748B"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding DiagPortStatus}" Value="Checking...">
+                                                                        <Setter Property="Background" Value="#1100E5FF"/>
+                                                                        <Setter Property="BorderBrush" Value="#00E5FF"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding DiagPortStatus}" Value="Passed">
+                                                                        <Setter Property="Background" Value="#1100E676"/>
+                                                                        <Setter Property="BorderBrush" Value="#00E676"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding DiagPortStatus}" Value="Failed">
+                                                                        <Setter Property="Background" Value="#11FF1744"/>
+                                                                        <Setter Property="BorderBrush" Value="#FF1744"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                        <TextBlock FontSize="11.5" FontWeight="Black" VerticalAlignment="Center">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Text" Value="PENDING"/>
+                                                                    <Setter Property="Foreground" Value="#64748B"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding DiagPortStatus}" Value="Checking...">
+                                                                            <Setter Property="Text" Value="SCANNING"/>
+                                                                            <Setter Property="Foreground" Value="#00E5FF"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding DiagPortStatus}" Value="Passed">
+                                                                            <Setter Property="Text" Value="PASSED"/>
+                                                                            <Setter Property="Foreground" Value="#00E676"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding DiagPortStatus}" Value="Failed">
+                                                                            <Setter Property="Text" Value="FAILED"/>
+                                                                            <Setter Property="Foreground" Value="#FF1744"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                        
+                                        <!-- Test 3: SSL Root CA Certificate -->
+                                        <Border Background="#121422" CornerRadius="16" BorderBrush="#1E2235" BorderThickness="1.5" Margin="0,0,0,12" Padding="16,12">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <materialDesign:PackIcon Grid.Column="0" Kind="Certificate" Foreground="#64748B" Width="22" Height="22" VerticalAlignment="Center"/>
+                                                <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="SSL Root CA Trust" Foreground="#F8FAFC" FontSize="13.5" FontWeight="Bold"/>
+                                                    <TextBlock Text="Checks if local MITM certificate is trusted" Foreground="#64748B" FontSize="11" Margin="0,1,0,0"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <ProgressBar IsIndeterminate="True" Width="14" Height="14" Foreground="#00E5FF" Margin="0,0,8,0">
+                                                        <ProgressBar.Style>
+                                                            <Style TargetType="ProgressBar" BasedOn="{StaticResource MaterialDesignCircularProgressBar}">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding DiagCertStatus}" Value="Checking...">
+                                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </ProgressBar.Style>
+                                                    </ProgressBar>
+                                                    <Border CornerRadius="8" Padding="10,5" BorderThickness="1">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="Background" Value="#1164748B"/>
+                                                                <Setter Property="BorderBrush" Value="#64748B"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding DiagCertStatus}" Value="Checking...">
+                                                                        <Setter Property="Background" Value="#1100E5FF"/>
+                                                                        <Setter Property="BorderBrush" Value="#00E5FF"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding DiagCertStatus}" Value="Passed">
+                                                                        <Setter Property="Background" Value="#1100E676"/>
+                                                                        <Setter Property="BorderBrush" Value="#00E676"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding DiagCertStatus}" Value="Failed">
+                                                                        <Setter Property="Background" Value="#11FF1744"/>
+                                                                        <Setter Property="BorderBrush" Value="#FF1744"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                        <TextBlock FontSize="11.5" FontWeight="Black" VerticalAlignment="Center">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Text" Value="PENDING"/>
+                                                                    <Setter Property="Foreground" Value="#64748B"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding DiagCertStatus}" Value="Checking...">
+                                                                            <Setter Property="Text" Value="SCANNING"/>
+                                                                            <Setter Property="Foreground" Value="#00E5FF"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding DiagCertStatus}" Value="Passed">
+                                                                            <Setter Property="Text" Value="PASSED"/>
+                                                                            <Setter Property="Foreground" Value="#00E676"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding DiagCertStatus}" Value="Failed">
+                                                                            <Setter Property="Text" Value="FAILED"/>
+                                                                            <Setter Property="Foreground" Value="#FF1744"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                        
+                                        <!-- Test 4: Registry Proxy Configuration -->
+                                        <Border Background="#121422" CornerRadius="16" BorderBrush="#1E2235" BorderThickness="1.5" Margin="0,0,0,12" Padding="16,12">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <materialDesign:PackIcon Grid.Column="0" Kind="SettingsOutline" Foreground="#64748B" Width="22" Height="22" VerticalAlignment="Center"/>
+                                                <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="Registry Proxy Config" Foreground="#F8FAFC" FontSize="13.5" FontWeight="Bold"/>
+                                                    <TextBlock Text="Checks system proxy alignment in Windows registry" Foreground="#64748B" FontSize="11" Margin="0,1,0,0"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <ProgressBar IsIndeterminate="True" Width="14" Height="14" Foreground="#00E5FF" Margin="0,0,8,0">
+                                                        <ProgressBar.Style>
+                                                            <Style TargetType="ProgressBar" BasedOn="{StaticResource MaterialDesignCircularProgressBar}">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding DiagProxyStatus}" Value="Checking...">
+                                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </ProgressBar.Style>
+                                                    </ProgressBar>
+                                                    <Border CornerRadius="8" Padding="10,5" BorderThickness="1">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="Background" Value="#1164748B"/>
+                                                                <Setter Property="BorderBrush" Value="#64748B"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding DiagProxyStatus}" Value="Checking...">
+                                                                        <Setter Property="Background" Value="#1100E5FF"/>
+                                                                        <Setter Property="BorderBrush" Value="#00E5FF"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding DiagProxyStatus}" Value="Passed">
+                                                                        <Setter Property="Background" Value="#1100E676"/>
+                                                                        <Setter Property="BorderBrush" Value="#00E676"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding DiagProxyStatus}" Value="Failed">
+                                                                        <Setter Property="Background" Value="#11FF1744"/>
+                                                                        <Setter Property="BorderBrush" Value="#FF1744"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                        <TextBlock FontSize="11.5" FontWeight="Black" VerticalAlignment="Center">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Text" Value="PENDING"/>
+                                                                    <Setter Property="Foreground" Value="#64748B"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding DiagProxyStatus}" Value="Checking...">
+                                                                            <Setter Property="Text" Value="SCANNING"/>
+                                                                            <Setter Property="Foreground" Value="#00E5FF"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding DiagProxyStatus}" Value="Passed">
+                                                                            <Setter Property="Text" Value="PASSED"/>
+                                                                            <Setter Property="Foreground" Value="#00E676"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding DiagProxyStatus}" Value="Failed">
+                                                                            <Setter Property="Text" Value="FAILED"/>
+                                                                            <Setter Property="Foreground" Value="#FF1744"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                        
+                                        <!-- Test 5: Outbound Internet Connection -->
+                                        <Border Background="#121422" CornerRadius="16" BorderBrush="#1E2235" BorderThickness="1.5" Margin="0,0,0,12" Padding="16,12">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <materialDesign:PackIcon Grid.Column="0" Kind="Web" Foreground="#64748B" Width="22" Height="22" VerticalAlignment="Center"/>
+                                                <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="Internet Connection" Foreground="#F8FAFC" FontSize="13.5" FontWeight="Bold"/>
+                                                    <TextBlock Text="Verifies domestic/international connectivity via cascading checks" Foreground="#64748B" FontSize="11" Margin="0,1,0,0"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <ProgressBar IsIndeterminate="True" Width="14" Height="14" Foreground="#00E5FF" Margin="0,0,8,0">
+                                                        <ProgressBar.Style>
+                                                            <Style TargetType="ProgressBar" BasedOn="{StaticResource MaterialDesignCircularProgressBar}">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding DiagInternetStatus}" Value="Checking...">
+                                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </ProgressBar.Style>
+                                                    </ProgressBar>
+                                                    <Border CornerRadius="8" Padding="10,5" BorderThickness="1">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="Background" Value="#1164748B"/>
+                                                                <Setter Property="BorderBrush" Value="#64748B"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding DiagInternetStatus}" Value="Checking...">
+                                                                        <Setter Property="Background" Value="#1100E5FF"/>
+                                                                        <Setter Property="BorderBrush" Value="#00E5FF"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding DiagInternetStatus}" Value="Passed">
+                                                                        <Setter Property="Background" Value="#1100E676"/>
+                                                                        <Setter Property="BorderBrush" Value="#00E676"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding DiagInternetStatus}" Value="Failed">
+                                                                        <Setter Property="Background" Value="#11FF1744"/>
+                                                                        <Setter Property="BorderBrush" Value="#FF1744"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                        <TextBlock FontSize="11.5" FontWeight="Black" VerticalAlignment="Center">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Text" Value="PENDING"/>
+                                                                    <Setter Property="Foreground" Value="#64748B"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding DiagInternetStatus}" Value="Checking...">
+                                                                            <Setter Property="Text" Value="SCANNING"/>
+                                                                            <Setter Property="Foreground" Value="#00E5FF"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding DiagInternetStatus}" Value="Passed">
+                                                                            <Setter Property="Text" Value="PASSED"/>
+                                                                            <Setter Property="Foreground" Value="#00E676"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding DiagInternetStatus}" Value="Failed">
+                                                                            <Setter Property="Text" Value="FAILED"/>
+                                                                            <Setter Property="Foreground" Value="#FF1744"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </Border>
+                            
+                            <!-- Right Side Diagnostic Output Terminal Card -->
+                            <Border Grid.Column="1" CornerRadius="20" BorderBrush="#1C1F32" BorderThickness="1.5" Background="#0C0D15">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="*"/>
+                                    </Grid.RowDefinitions>
+                                    <!-- Console header bar -->
+                                    <Border Grid.Row="0" Background="#121422" CornerRadius="18,18,0,0" BorderBrush="#1C1F32" BorderThickness="0,0,0,1.5" Padding="20,12">
+                                        <StackPanel Orientation="Horizontal">
+                                            <materialDesign:PackIcon Kind="Console" Foreground="#FF1744" Width="18" Height="18" VerticalAlignment="Center"/>
+                                            <TextBlock Text="DIAGNOSTICS CONSOLE OUTPUT" Foreground="#94A3B8" FontSize="11.5" FontWeight="Black" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <TextBox Grid.Row="1" Text="{Binding DiagnosticsLogs, Mode=OneWay}" Background="Transparent" Foreground="#E2E8F0" BorderThickness="0" IsReadOnly="True" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" Padding="25" FontFamily="Consolas" FontSize="13" TextWrapping="Wrap"/>
+                                </Grid>
+                            </Border>
+                        </Grid>
+                        
+                        <!-- Lower Action Panel -->
+                        <Grid Grid.Row="1" Margin="0,24,0,0">
+                            <!-- Left: DIAGNOSE NOW -->
+                            <Button Command="{Binding RunDiagnosticsCommand}" Content="DIAGNOSE NOW" Style="{StaticResource CyberPrimaryButton}" Width="200" Height="45" HorizontalAlignment="Left"/>
+                            
+                            <!-- Right: AUTO-FIX NETWORK ISSUES -->
+                            <Button Command="{Binding AutoFixDiagnosticsCommand}" Content="AUTO-FIX NETWORK ISSUES" Style="{StaticResource CyberDangerButton}" Width="260" Height="45" HorizontalAlignment="Right" Visibility="{Binding ShowRepairButton, Converter={StaticResource BoolToVis}}"/>
+                        </Grid>
+                    </Grid>
+                </Grid>
+            </Grid>
+        </Border>
+
+        <Border x:Name="ExitDialogOverlay" Panel.ZIndex="1000" Visibility="Collapsed" Background="#D8000000" Margin="30" CornerRadius="28">
+            <Border Width="450" Height="260" Background="#0C0D15" BorderBrush="#1C1F32" BorderThickness="1.5" CornerRadius="20" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="30">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="25" Color="#000000" Opacity="0.8" ShadowDepth="4" RenderingBias="Performance"/>
+                </Border.Effect>
+                
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    
+                    <!-- Dialog Header -->
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,16">
+                        <materialDesign:PackIcon Kind="AlertCircleOutline" Foreground="#FF1744" Width="26" Height="26" VerticalAlignment="Center"/>
+                        <TextBlock Text="Exit MITM Connect?" Foreground="#F8FAFC" FontSize="16" FontWeight="Bold" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    
+                    <!-- Dialog Body -->
+                    <TextBlock Grid.Row="1" Text="Would you like to exit the application completely, or minimize it to the system tray to keep routing active?" 
+                               Foreground="#94A3B8" FontSize="13" TextWrapping="Wrap" LineHeight="20" Margin="0,0,0,20"/>
+                    
+                    <!-- Action Buttons -->
+                    <Grid Grid.Row="2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        
+                        <!-- Exit Completely -->
+                        <Button Grid.Column="0" Click="BtnConfirmExit_Click" Style="{StaticResource CyberDangerButton}" Content="Exit" Height="38" Margin="4,0" FontSize="12"/>
+                        
+                        <!-- Minimize to Tray -->
+                        <Button Grid.Column="1" Click="BtnConfirmTray_Click" Style="{StaticResource CyberPrimaryButton}" Content="Minimize to Tray" Height="38" Margin="4,0" FontSize="12"/>
+                        
+                        <!-- Cancel -->
+                        <Button Grid.Column="2" Click="BtnCancelExit_Click" Style="{StaticResource CyberOutlineButton}" Content="Cancel" Height="38" Margin="4,0" FontSize="12"/>
+                    </Grid>
+                </Grid>
+            </Border>
+        </Border>
+    </Grid>
+</Window>

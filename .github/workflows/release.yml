@@ -1,0 +1,44 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - 'v*' # Trigger the workflow when a tag like v1.2.0 is pushed
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Publish Self-Contained App
+        run: |
+          dotnet publish MITMConnect/MITMConnect.csproj -c Release -r win-x64 --self-contained true
+
+      - name: Create Portable Zip
+        run: |
+          Compress-Archive -Path "MITMConnect/bin/Release/net8.0-windows/win-x64/publish/*" -DestinationPath "mitm-connect-portable-${{ github.ref_name }}.zip"
+
+      - name: Install Inno Setup
+        run: |
+          choco install innosetup
+
+      - name: Compile Inno Setup Installer
+        run: |
+          iscc mitm.iss
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v1
+        with:
+          files: |
+            Output/mitm-connect-setup-*.exe
+            mitm-connect-portable-${{ github.ref_name }}.zip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
