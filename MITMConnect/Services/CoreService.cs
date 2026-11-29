@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
+using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
-using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Win32;
 
@@ -13,9 +15,12 @@ namespace MITMConnect.Services
         private const string InternetSettingsKey = @"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
         private const int XrayShutdownTimeoutMs = 3000;
         private const int XrayHealthCheckDelayMs = 1500;
+        private static readonly int[] InternalMitmPorts = { 11666, 11777 };
 
         private Process? xrayProcess;
         private bool isRunning;
+        private bool intentionalStop;
+        private bool firewallRuleEnsured;
 
         private bool hasSavedProxy;
         private object? savedProxyEnable;
@@ -28,6 +33,7 @@ namespace MITMConnect.Services
         public const int INTERNET_OPTION_REFRESH = 37;
 
         public bool IsRunning => isRunning;
+        public event EventHandler? CoreExitedUnexpectedly;
 
         public async Task<bool> StartCoreAsync(Action<string> logCallback, int port)
         {
@@ -39,112 +45,87 @@ namespace MITMConnect.Services
 
                 if (!File.Exists(xrayPath) || !File.Exists(configPath))
                 {
-                    logCallback("Error: xray.exe or json config not found in Core folder!");
+                    logCallback("Error: xray.exe or MITM-DomainFronting.json not found in Core folder!");
                     return false;
                 }
 
-                try
+                await StopTrackedProcessAsync(logCallback);
+                var occupiedPorts = await Task.Run(() =>
                 {
-                    var runningXrays = Process.GetProcessesByName("xray");
-                    if (runningXrays.Length > 0)
-                    {
-                        logCallback($"Warning: Found {runningXrays.Length} other instance(s) of xray.exe running. Terminating them to avoid port conflicts...");
-                        foreach (var p in runningXrays)
-                        {
-                            try
-                            {
-                                p.Kill();
-                                p.WaitForExit(1500);
-                                logCallback($"Successfully terminated existing xray.exe process (PID: {p.Id}).");
-                            }
-                            catch (Exception ex)
-                            {
-                                logCallback($"Warning: Could not terminate existing xray.exe process (PID: {p.Id}): {ex.Message}");
-                            }
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    logCallback($"Warning: Error scanning for existing xray.exe processes: {ex.Message}");
-                }
+                    CleanupOwnOrphanedXray(xrayPath, logCallback);
+                    EnsureFirewallRule(xrayPath);
+                    return FindOccupiedPorts(new[] { port }.Concat(InternalMitmPorts));
+                });
 
-                await StopCoreAsync(logCallback);
-
-                try
+                if (occupiedPorts.Count > 0)
                 {
-                    var ipProperties = System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties();
-                    var activeListeners = ipProperties.GetActiveTcpListeners();
-                    bool isPortOccupied = false;
-                    foreach (var listener in activeListeners)
+                    string portList = string.Join(", ", occupiedPorts);
+                    logCallback($"[CRITICAL] Port Conflict: Port(s) {portList} already in use by another application!");
+                    if (occupiedPorts.Contains(port))
                     {
-                        if (listener.Port == port)
-                        {
-                            isPortOccupied = true;
-                            break;
-                        }
+                        logCallback("Suggestion: Close the conflicting application or change Local Port in Settings.");
                     }
-
-                    if (isPortOccupied)
-                    {
-                        logCallback($"[CRITICAL] Port Conflict: Local port {port} is already in use by another application on this PC!");
-                        logCallback("Suggestion: Please close the conflicting application (e.g. another proxy tool, Clash, v2rayN) or go to 'Settings' and select a different Local Port.");
-                        return false;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    logCallback($"Warning: Could not perform advanced port occupation check: {ex.Message}");
+                    return false;
                 }
 
                 logCallback("Starting Xray core in background...");
-                xrayProcess = new Process();
-                xrayProcess.StartInfo.FileName = xrayPath;
-                xrayProcess.StartInfo.Arguments = "-c MITM-DomainFronting.json";
-                xrayProcess.StartInfo.WorkingDirectory = coreFolder;
-                xrayProcess.StartInfo.CreateNoWindow = true;
-                xrayProcess.StartInfo.UseShellExecute = false;
-                
-                xrayProcess.StartInfo.RedirectStandardError = true;
-                xrayProcess.StartInfo.RedirectStandardOutput = true;
+                intentionalStop = false;
 
-                xrayProcess.OutputDataReceived += (sender, e) =>
+                var proc = new Process();
+                proc.StartInfo.FileName = xrayPath;
+                proc.StartInfo.Arguments = "-c MITM-DomainFronting.json";
+                proc.StartInfo.WorkingDirectory = coreFolder;
+                proc.StartInfo.CreateNoWindow = true;
+                proc.StartInfo.UseShellExecute = false;
+                proc.StartInfo.RedirectStandardError = true;
+                proc.StartInfo.RedirectStandardOutput = true;
+                proc.EnableRaisingEvents = true;
+
+                proc.OutputDataReceived += (_, e) =>
                 {
                     if (!string.IsNullOrEmpty(e.Data))
-                    {
                         logCallback($"[Core] {e.Data}");
-                    }
                 };
 
-                xrayProcess.ErrorDataReceived += (sender, e) =>
+                proc.ErrorDataReceived += (_, e) =>
                 {
                     if (!string.IsNullOrEmpty(e.Data))
-                    {
                         logCallback($"[Core Error] {e.Data}");
+                };
+
+                proc.Exited += (_, _) =>
+                {
+                    if (!intentionalStop && isRunning)
+                    {
+                        isRunning = false;
+                        logCallback("[CRITICAL] Xray core exited unexpectedly. Restoring system proxy...");
+                        try { SetSystemProxy(false, string.Empty); } catch { }
+                        CoreExitedUnexpectedly?.Invoke(this, EventArgs.Empty);
                     }
                 };
 
                 try
                 {
-                    xrayProcess.Start();
+                    await Task.Run(() => proc.Start());
                 }
                 catch (System.ComponentModel.Win32Exception winEx)
                 {
-                    logCallback($"Core Start Critical Error: Permission denied or file locked. Make sure xray.exe is not locked by another program. Details: {winEx.Message}");
-                    xrayProcess.Dispose();
-                    xrayProcess = null;
+                    logCallback($"Core Start Critical Error: Permission denied or file locked. Details: {winEx.Message}");
+                    proc.Dispose();
                     return false;
                 }
 
-                xrayProcess.BeginOutputReadLine();
-                xrayProcess.BeginErrorReadLine();
+                xrayProcess = proc;
+                proc.BeginOutputReadLine();
+                proc.BeginErrorReadLine();
 
                 await Task.Delay(XrayHealthCheckDelayMs);
 
-                if (xrayProcess.HasExited)
+                if (proc.HasExited)
                 {
-                    logCallback($"Xray exited unexpectedly with exit code {xrayProcess.ExitCode}. Port {port} might be occupied by another application. Please check settings.");
-                    xrayProcess.Dispose();
+                    intentionalStop = true;
+                    logCallback($"Xray exited unexpectedly with exit code {proc.ExitCode}. Check configuration or port {port}.");
+                    proc.Dispose();
                     xrayProcess = null;
                     return false;
                 }
@@ -156,7 +137,7 @@ namespace MITMConnect.Services
                 }
                 catch (Exception regEx)
                 {
-                    logCallback($"Warning: System proxy write failed: {regEx.Message}. Core is running, but Windows proxy settings could not be set automatically.");
+                    logCallback($"Warning: System proxy write failed: {regEx.Message}.");
                 }
 
                 isRunning = true;
@@ -172,56 +153,23 @@ namespace MITMConnect.Services
 
         public async Task StopCoreAsync(Action<string> logCallback)
         {
+            intentionalStop = true;
             try
             {
                 try
                 {
-                    await Task.Run(() => SetSystemProxy(false, ""));
-                    logCallback("System proxy disabled.");
+                    await Task.Run(() => SetSystemProxy(false, string.Empty));
+                    logCallback("System proxy restored/disabled.");
                 }
                 catch (Exception regEx)
                 {
                     logCallback($"Warning: System proxy disable failed: {regEx.Message}.");
                 }
 
-                if (xrayProcess != null)
-                {
-                    try
-                    {
-                        if (!xrayProcess.HasExited)
-                        {
-                            xrayProcess.Kill();
-                            await Task.Run(() => xrayProcess.WaitForExit(XrayShutdownTimeoutMs));
-                        }
-                    }
-                    catch (InvalidOperationException)
-                    {
-                    }
-                    catch (Exception ex)
-                    {
-                        logCallback($"Could not stop Xray cleanly: {ex.Message}");
-                    }
-                    finally
-                    {
-                        xrayProcess.Dispose();
-                        xrayProcess = null;
-                    }
-                }
+                await StopTrackedProcessAsync(logCallback);
 
-                try
-                {
-                    var runningXrays = Process.GetProcessesByName("xray");
-                    foreach (var p in runningXrays)
-                    {
-                        try
-                        {
-                            p.Kill();
-                            logCallback($"Cleaned up leaked xray.exe process (PID: {p.Id}).");
-                        }
-                        catch { }
-                    }
-                }
-                catch { }
+                string xrayPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Core", "xray.exe");
+                CleanupOwnOrphanedXray(xrayPath, logCallback);
 
                 logCallback("Xray core stopped.");
                 isRunning = false;
@@ -230,6 +178,138 @@ namespace MITMConnect.Services
             {
                 logCallback($"Core Stop Error: {ex.Message}");
             }
+        }
+
+        private async Task StopTrackedProcessAsync(Action<string> logCallback)
+        {
+            if (xrayProcess == null) return;
+
+            var proc = xrayProcess;
+            xrayProcess = null;
+            try
+            {
+                if (!proc.HasExited)
+                {
+                    proc.Kill();
+                    await Task.Run(() => proc.WaitForExit(XrayShutdownTimeoutMs));
+                }
+            }
+            catch (InvalidOperationException)
+            {
+            }
+            catch (Exception ex)
+            {
+                logCallback($"Could not stop Xray cleanly: {ex.Message}");
+            }
+            finally
+            {
+                proc.Dispose();
+            }
+        }
+
+        private static void CleanupOwnOrphanedXray(string expectedXrayPath, Action<string> logCallback)
+        {
+            try
+            {
+                string fullExpected = Path.GetFullPath(expectedXrayPath);
+                foreach (var p in Process.GetProcessesByName("xray"))
+                {
+                    try
+                    {
+                        string? procPath = p.MainModule?.FileName;
+                        if (procPath != null && string.Equals(Path.GetFullPath(procPath), fullExpected, StringComparison.OrdinalIgnoreCase))
+                        {
+                            p.Kill();
+                            p.WaitForExit(1500);
+                            logCallback($"Cleaned up existing MITMConnect xray.exe process (PID: {p.Id}).");
+                        }
+                    }
+                    catch
+                    {
+                    }
+                    finally
+                    {
+                        p.Dispose();
+                    }
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        private void EnsureFirewallRule(string xrayPath)
+        {
+            if (firewallRuleEnsured) return;
+            firewallRuleEnsured = true;
+
+            try
+            {
+                string fullPath = Path.GetFullPath(xrayPath);
+                const string ruleName = "MITMConnect Xray Core";
+
+                using var checkProc = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "netsh",
+                    Arguments = $"advfirewall firewall show rule name=\"{ruleName}\"",
+                    CreateNoWindow = true,
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
+                });
+
+                if (checkProc != null)
+                {
+                    string output = checkProc.StandardOutput.ReadToEnd();
+                    checkProc.WaitForExit(3000);
+                    if (checkProc.ExitCode == 0 && output.Contains(fullPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return;
+                    }
+                }
+
+                using var delProc = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "netsh",
+                    Arguments = $"advfirewall firewall delete rule name=\"{ruleName}\"",
+                    CreateNoWindow = true,
+                    UseShellExecute = false
+                });
+                delProc?.WaitForExit(3000);
+
+                using var addProc = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "netsh",
+                    Arguments = $"advfirewall firewall add rule name=\"{ruleName}\" dir=in action=allow program=\"{fullPath}\" enable=yes profile=any",
+                    CreateNoWindow = true,
+                    UseShellExecute = false
+                });
+                addProc?.WaitForExit(3000);
+            }
+            catch
+            {
+            }
+        }
+
+        private static List<int> FindOccupiedPorts(IEnumerable<int> portsToCheck)
+        {
+            var occupied = new List<int>();
+            try
+            {
+                var activeListeners = IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners();
+                var activeSet = new HashSet<int>(activeListeners.Select(l => l.Port));
+                foreach (int port in portsToCheck.Distinct())
+                {
+                    if (activeSet.Contains(port))
+                    {
+                        occupied.Add(port);
+                    }
+                }
+            }
+            catch
+            {
+            }
+            return occupied;
         }
 
         private void SetSystemProxy(bool enable, string proxyAddress)
@@ -273,8 +353,7 @@ namespace MITMConnect.Services
                 return;
             }
 
-            if (savedProxyEnable != null) key.SetValue("ProxyEnable", savedProxyEnable);
-            else key.SetValue("ProxyEnable", 0);
+            key.SetValue("ProxyEnable", savedProxyEnable ?? 0);
 
             if (savedProxyServer != null) key.SetValue("ProxyServer", savedProxyServer);
             else { try { key.DeleteValue("ProxyServer", false); } catch { } }

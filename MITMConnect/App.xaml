@@ -6,9 +6,15 @@
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
-                <materialDesign:BundledTheme BaseTheme="Dark" PrimaryColor="DeepPurple" SecondaryColor="Teal" />
+                <materialDesign:BundledTheme BaseTheme="Dark" PrimaryColor="LightGreen" SecondaryColor="Lime" />
                 <ResourceDictionary Source="pack://application:,,,/MaterialDesignThemes.Wpf;component/Themes/MaterialDesign3.Defaults.xaml" />
+                <ResourceDictionary Source="pack://application:,,,/Resources/Theme.Dark.xaml" />
+                <ResourceDictionary Source="pack://application:,,,/Resources/Styles.xaml" />
+                <ResourceDictionary Source="pack://application:,,,/Resources/Strings.en.xaml" />
             </ResourceDictionary.MergedDictionaries>
+
+            <FlowDirection x:Key="UI.FlowDirection">LeftToRight</FlowDirection>
+            <FontFamily x:Key="UI.FontFamily">pack://application:,,,/Resources/Fonts/#Vazirmatn, pack://application:,,,/Resources/Fonts/#Inter, Segoe UI</FontFamily>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

@@ -1,119 +1,32 @@
 using System;
-using System.Net.Http;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
-using Microsoft.Win32;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Timers;
 using System.Windows;
 using System.Windows.Input;
+using Microsoft.Win32;
 using MITMConnect.Helpers;
+using MITMConnect.Models;
 using MITMConnect.Services;
+using Application = System.Windows.Application;
+using MessageBox = System.Windows.MessageBox;
 using Timer = System.Timers.Timer;
 
 namespace MITMConnect.ViewModels
 {
-    public class GoogleIpItem : ViewModelBase
-    {
-        private string ip = string.Empty;
-        private string latencyText = "Not Tested";
-        private long latencyMs = 99999;
-        private bool isSelected;
-        private bool isTesting;
-
-        public string Ip
-        {
-            get => ip;
-            set => SetProperty(ref ip, value);
-        }
-
-        public string LatencyText
-        {
-            get => latencyText;
-            set => SetProperty(ref latencyText, value);
-        }
-
-        public long LatencyMs
-        {
-            get => latencyMs;
-            set => SetProperty(ref latencyMs, value);
-        }
-
-        public bool IsSelected
-        {
-            get => isSelected;
-            set => SetProperty(ref isSelected, value);
-        }
-
-        public bool IsTesting
-        {
-            get => isTesting;
-            set => SetProperty(ref isTesting, value);
-        }
-    }
-
-    public class DnsServerItem : ViewModelBase
-    {
-        private string name = string.Empty;
-        private string dohUrl = string.Empty;
-        private string testIp = string.Empty;
-        private string latencyText = "Not Tested";
-        private long latencyMs = 99999;
-        private bool isSelected;
-        private bool isTesting;
-
-        public string Name
-        {
-            get => name;
-            set => SetProperty(ref name, value);
-        }
-
-        public string DohUrl
-        {
-            get => dohUrl;
-            set => SetProperty(ref dohUrl, value);
-        }
-
-        /// <summary>IP address of the DNS server for TCP latency testing on port 443</summary>
-        public string TestIp
-        {
-            get => testIp;
-            set => SetProperty(ref testIp, value);
-        }
-
-        public string LatencyText
-        {
-            get => latencyText;
-            set => SetProperty(ref latencyText, value);
-        }
-
-        public long LatencyMs
-        {
-            get => latencyMs;
-            set => SetProperty(ref latencyMs, value);
-        }
-
-        public bool IsSelected
-        {
-            get => isSelected;
-            set => SetProperty(ref isSelected, value);
-        }
-
-        public bool IsTesting
-        {
-            get => isTesting;
-            set => SetProperty(ref isTesting, value);
-        }
-    }
-
     public class MainViewModel : ViewModelBase, IDisposable
     {
         private const string DefaultConfigResourceName = "MITMConnect.Resources.DefaultConfig.json";
@@ -121,11 +34,14 @@ namespace MITMConnect.ViewModels
 
         private readonly ICoreService coreService;
         private readonly ICertificateService certService;
+        private readonly ISettingsService settingsService;
         private readonly Timer monitorTimer;
+        private readonly Stopwatch monitorStopwatch = new();
+        private readonly SemaphoreSlim connectionLock = new(1, 1);
 
         private bool isConnected;
         private bool isConnecting;
-        private string statusText = "SYSTEM STANDBY";
+        private string statusText = "Disconnected";
         private string logText = "Ready to route traffic";
         private string dlSpeedText = "0 B/s";
         private string ulSpeedText = "0 B/s";
@@ -133,8 +49,6 @@ namespace MITMConnect.ViewModels
         private string ulTotalText = "Total: 0 B";
         private string pingText = "-- ms";
         private string jsonConfigText = string.Empty;
-        private string trayToolTipText = "MITMConnect — Disconnected";
-        private string trayToggleHeader = "Connect";
 
         private int proxyPort = 10808;
         private string selectedLogLevel = "warning";
@@ -143,7 +57,13 @@ namespace MITMConnect.ViewModels
         private bool accessLogEnabled;
 
         private string customDnsUrl = string.Empty;
+        private string activeDnsName = "Cloudflare (1.1.1.1)";
         private bool isUpdatingConfig;
+
+        private string certStatusText = "Checking...";
+        private string certExpiryText = "-";
+        private string certThumbprintText = "-";
+        private bool isCertValid;
 
         private string diagInternetStatus = "Not Run";
         private string diagCoreStatus = "Not Run";
@@ -159,144 +79,72 @@ namespace MITMConnect.ViewModels
         private long totalSessionBytesReceived;
         private long totalSessionBytesSent;
 
-        private readonly Queue<long> dlHistory = new Queue<long>(new long[50]);
-        private readonly Queue<long> ulHistory = new Queue<long>(new long[50]);
+        private readonly Queue<long> dlHistory = new(new long[50]);
+        private readonly Queue<long> ulHistory = new(new long[50]);
 
-        private bool isMonitoring;
+        private int isMonitoringFlag;
         private bool isDisposed;
 
+        private static readonly Lazy<HttpClient> DohTestClient = new(() =>
+        {
+            var handler = new HttpClientHandler
+            {
+                ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
+            };
+            return new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(6) };
+        });
+
         public event Action<long, long>? TrafficUpdated;
+        public event Action? ConnectionStateChanged;
 
         private string CoreFolder => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Core");
         private string ConfigPath => Path.Combine(CoreFolder, "MITM-DomainFronting.json");
 
-        public string DiagInternetStatus
-        {
-            get => diagInternetStatus;
-            set => SetProperty(ref diagInternetStatus, value);
-        }
-
-        public string DiagCoreStatus
-        {
-            get => diagCoreStatus;
-            set => SetProperty(ref diagCoreStatus, value);
-        }
-
-        public string DiagPortStatus
-        {
-            get => diagPortStatus;
-            set => SetProperty(ref diagPortStatus, value);
-        }
-
-        public string DiagCertStatus
-        {
-            get => diagCertStatus;
-            set => SetProperty(ref diagCertStatus, value);
-        }
-
-        public string DiagProxyStatus
-        {
-            get => diagProxyStatus;
-            set => SetProperty(ref diagProxyStatus, value);
-        }
-
-        public bool IsDiagnosing
-        {
-            get => isDiagnosing;
-            set => SetProperty(ref isDiagnosing, value);
-        }
-
-        public bool ShowRepairButton
-        {
-            get => showRepairButton;
-            set => SetProperty(ref showRepairButton, value);
-        }
-
-        public string DiagnosticsLogs
-        {
-            get => diagnosticsLogs;
-            set => SetProperty(ref diagnosticsLogs, value);
-        }
-
-        public bool IsUpdatingConfig
-        {
-            get => isUpdatingConfig;
-            set => SetProperty(ref isUpdatingConfig, value);
-        }
-
-        public ObservableCollection<GoogleIpItem> GoogleIps { get; }
-        public ObservableCollection<DnsServerItem> DnsServers { get; }
-        public List<string> LogLevels { get; } = new List<string> { "debug", "info", "warning", "error", "none" };
-
-        public string CustomDnsUrl
-        {
-            get => customDnsUrl;
-            set => SetProperty(ref customDnsUrl, value);
-        }
-
-        public ICommand ToggleConnectionCommand { get; }
-        public ICommand SaveSettingsCommand { get; }
-        public ICommand RestoreDefaultCommand { get; }
-        public ICommand UninstallCertCommand { get; }
-        public ICommand OpenTelegramCommand { get; }
-        
-        public ICommand SaveEasySettingsCommand { get; }
-        public ICommand TestGoogleIpsCommand { get; }
-        public ICommand SelectGoogleIpCommand { get; }
-        public ICommand ClearLogsCommand { get; }
-        public ICommand SmartSelectGoogleIpCommand { get; }
-        public ICommand RunDiagnosticsCommand { get; }
-        public ICommand AutoFixDiagnosticsCommand { get; }
-        public ICommand UpdateConfigFromGithubCommand { get; }
-
-        public ICommand TestDnsServersCommand { get; }
-        public ICommand SelectDnsCommand { get; }
-        public ICommand SmartSelectDnsCommand { get; }
-        public ICommand ApplyCustomDnsCommand { get; }
-
-        public MainViewModel() : this(new CoreService(), new CertificateService())
+        public MainViewModel() : this(new CoreService(), new CertificateService(), new SettingsService())
         {
         }
 
-        public MainViewModel(ICoreService coreService, ICertificateService certService)
+        public MainViewModel(ICoreService coreService, ICertificateService certService, ISettingsService settingsService)
         {
             this.coreService = coreService;
             this.certService = certService;
+            this.settingsService = settingsService;
+
+            this.coreService.CoreExitedUnexpectedly += CoreService_CoreExitedUnexpectedly;
 
             DnsServers = new ObservableCollection<DnsServerItem>
             {
-                new DnsServerItem { Name = "Cloudflare", DohUrl = "https://1.1.1.1/dns-query", TestIp = "1.1.1.1" },
-                new DnsServerItem { Name = "Cloudflare Alt", DohUrl = "https://1.0.0.1/dns-query", TestIp = "1.0.0.1" },
-                new DnsServerItem { Name = "Cloudflare Family", DohUrl = "https://1.1.1.3/dns-query", TestIp = "1.1.1.3" },
-                new DnsServerItem { Name = "Google DNS", DohUrl = "https://8.8.8.8/dns-query", TestIp = "8.8.8.8" },
-                new DnsServerItem { Name = "Google DNS Alt", DohUrl = "https://8.8.4.4/dns-query", TestIp = "8.8.4.4" },
-                new DnsServerItem { Name = "Quad9", DohUrl = "https://9.9.9.9/dns-query", TestIp = "9.9.9.9" },
-                new DnsServerItem { Name = "Quad9 Alt", DohUrl = "https://149.112.112.112/dns-query", TestIp = "149.112.112.112" },
-                new DnsServerItem { Name = "OpenDNS", DohUrl = "https://208.67.222.222/dns-query", TestIp = "208.67.222.222" },
-                new DnsServerItem { Name = "AdGuard", DohUrl = "https://94.140.14.140/dns-query", TestIp = "94.140.14.140" },
-                new DnsServerItem { Name = "DNS.SB", DohUrl = "https://185.222.222.222/dns-query", TestIp = "185.222.222.222" },
-                new DnsServerItem { Name = "Mullvad DNS", DohUrl = "https://194.242.2.2/dns-query", TestIp = "194.242.2.2" },
-                new DnsServerItem { Name = "NordVPN DNS", DohUrl = "https://103.86.96.100/dns-query", TestIp = "103.86.96.100" },
-                new DnsServerItem { Name = "CleanBrowsing", DohUrl = "https://185.228.168.168/dns-query", TestIp = "185.228.168.168" },
-                new DnsServerItem { Name = "Comodo DNS", DohUrl = "https://8.26.56.26/dns-query", TestIp = "8.26.56.26" },
-                new DnsServerItem { Name = "Avast DNS", DohUrl = "https://5.2.75.75/dns-query", TestIp = "5.2.75.75" },
+                new() { Name = "Cloudflare", DohUrl = "https://1.1.1.1/dns-query", TestIp = "1.1.1.1", Sni = "www.microsoft.com", VerifyNames = "fromMitM,www.microsoft.com,cloudflare-dns.com,one.one.one.one" },
+                new() { Name = "Cloudflare Alt", DohUrl = "https://1.0.0.1/dns-query", TestIp = "1.0.0.1", Sni = "www.microsoft.com", VerifyNames = "fromMitM,www.microsoft.com,cloudflare-dns.com,one.one.one.one" },
+                new() { Name = "Cloudflare Family", DohUrl = "https://1.1.1.3/dns-query", TestIp = "1.1.1.3", Sni = "www.microsoft.com", VerifyNames = "fromMitM,www.microsoft.com,cloudflare-dns.com,one.one.one.one" },
+                new() { Name = "Google DNS", DohUrl = "https://8.8.8.8/dns-query", TestIp = "8.8.8.8", Sni = "www.google.com", VerifyNames = "fromMitM,www.google.com,dns.google" },
+                new() { Name = "Google DNS Alt", DohUrl = "https://8.8.4.4/dns-query", TestIp = "8.8.4.4", Sni = "www.google.com", VerifyNames = "fromMitM,www.google.com,dns.google" },
+                new() { Name = "Quad9", DohUrl = "https://9.9.9.9/dns-query", TestIp = "9.9.9.9", Sni = "dns.quad9.net", VerifyNames = "fromMitM,dns.quad9.net" },
+                new() { Name = "Quad9 Alt", DohUrl = "https://149.112.112.112/dns-query", TestIp = "149.112.112.112", Sni = "dns.quad9.net", VerifyNames = "fromMitM,dns.quad9.net" },
+                new() { Name = "OpenDNS", DohUrl = "https://208.67.222.222/dns-query", TestIp = "208.67.222.222", Sni = "doh.opendns.com", VerifyNames = "fromMitM,doh.opendns.com" },
+                new() { Name = "AdGuard", DohUrl = "https://94.140.14.140/dns-query", TestIp = "94.140.14.140", Sni = "dns.adguard-dns.com", VerifyNames = "fromMitM,dns.adguard-dns.com,unfiltered.adguard-dns.com" },
+                new() { Name = "DNS.SB", DohUrl = "https://185.222.222.222/dns-query", TestIp = "185.222.222.222", Sni = "doh.dns.sb", VerifyNames = "fromMitM,doh.dns.sb" },
+                new() { Name = "Mullvad DNS", DohUrl = "https://194.242.2.2/dns-query", TestIp = "194.242.2.2", Sni = "dns.mullvad.net", VerifyNames = "fromMitM,dns.mullvad.net" },
+                new() { Name = "CleanBrowsing", DohUrl = "https://185.228.168.168/dns-query", TestIp = "185.228.168.168", Sni = "doh.cleanbrowsing.org", VerifyNames = "fromMitM,doh.cleanbrowsing.org" }
             };
 
             GoogleIps = new ObservableCollection<GoogleIpItem>
             {
-                new GoogleIpItem { Ip = "216.239.38.120" },
-                new GoogleIpItem { Ip = "142.250.180.14" },
-                new GoogleIpItem { Ip = "172.217.18.99" },
-                new GoogleIpItem { Ip = "172.217.16.142" },
-                new GoogleIpItem { Ip = "142.250.185.142" },
-                new GoogleIpItem { Ip = "216.58.212.142" },
-                new GoogleIpItem { Ip = "142.251.36.46" },
-                new GoogleIpItem { Ip = "142.250.186.46" }
+                new() { Ip = "216.239.38.120" },
+                new() { Ip = "142.250.180.14" },
+                new() { Ip = "172.217.18.99" },
+                new() { Ip = "172.217.16.142" },
+                new() { Ip = "142.250.185.142" },
+                new() { Ip = "216.58.212.142" },
+                new() { Ip = "142.251.36.46" },
+                new() { Ip = "142.250.186.46" }
             };
 
             ToggleConnectionCommand = new RelayCommand(async () => await ToggleConnectionAsync());
             SaveSettingsCommand = new RelayCommand(SaveSettings);
             RestoreDefaultCommand = new RelayCommand(RestoreDefault);
+            InstallOrRepairCertCommand = new RelayCommand(async () => await InstallOrRepairCertAsync());
+            RegenerateCertCommand = new RelayCommand(async () => await RegenerateCertAsync());
             UninstallCertCommand = new RelayCommand(async () => await UninstallCertAsync());
             OpenTelegramCommand = new RelayCommand(OpenTelegram);
 
@@ -312,20 +160,24 @@ namespace MITMConnect.ViewModels
             TestDnsServersCommand = new RelayCommand(async () => await TestDnsServersAsync());
             SelectDnsCommand = new RelayCommand(obj => SelectDns(obj as DnsServerItem));
             SmartSelectDnsCommand = new RelayCommand(async () => await SmartSelectDnsAsync());
-            ApplyCustomDnsCommand = new RelayCommand(() => ApplyCustomDns());
+            ApplyCustomDnsCommand = new RelayCommand(ApplyCustomDns);
+            ToggleThemeCommand = new RelayCommand(() => IsDarkTheme = !IsDarkTheme);
 
             try
             {
                 if (!Directory.Exists(CoreFolder)) Directory.CreateDirectory(CoreFolder);
                 if (!File.Exists(ConfigPath)) File.WriteAllText(ConfigPath, LoadDefaultConfig());
                 JsonConfigText = File.ReadAllText(ConfigPath);
-                
+
                 LoadSettingsFromJson();
+                SyncPersistedSettingsToConfig();
             }
             catch (Exception ex)
             {
                 UpdateLog($"Initialization error: {ex.Message}");
             }
+
+            RefreshCertificateInfo();
 
             monitorTimer = new Timer(1000);
             monitorTimer.Elapsed += MonitorTimer_Elapsed;
@@ -333,16 +185,57 @@ namespace MITMConnect.ViewModels
             NetworkChange.NetworkAvailabilityChanged += NetworkChange_NetworkAvailabilityChanged;
         }
 
+        #region Collections & Commands
+
+        public ObservableCollection<GoogleIpItem> GoogleIps { get; }
+        public ObservableCollection<DnsServerItem> DnsServers { get; }
+        public List<string> LogLevels { get; } = new() { "debug", "info", "warning", "error", "none" };
+        public List<string> CloseActionOptions { get; } = new() { "ask", "minimize", "exit" };
+        public List<LanguageOption> LanguageOptions { get; } = new()
+        {
+            new("en", "English"),
+            new("fa", "فارسی")
+        };
+
+        public Queue<long> DlHistory => dlHistory;
+        public Queue<long> UlHistory => ulHistory;
+
+        public ICommand ToggleConnectionCommand { get; }
+        public ICommand SaveSettingsCommand { get; }
+        public ICommand RestoreDefaultCommand { get; }
+        public ICommand InstallOrRepairCertCommand { get; }
+        public ICommand RegenerateCertCommand { get; }
+        public ICommand UninstallCertCommand { get; }
+        public ICommand OpenTelegramCommand { get; }
+
+        public ICommand SaveEasySettingsCommand { get; }
+        public ICommand TestGoogleIpsCommand { get; }
+        public ICommand SelectGoogleIpCommand { get; }
+        public ICommand ClearLogsCommand { get; }
+        public ICommand SmartSelectGoogleIpCommand { get; }
+        public ICommand RunDiagnosticsCommand { get; }
+        public ICommand AutoFixDiagnosticsCommand { get; }
+        public ICommand UpdateConfigFromGithubCommand { get; }
+
+        public ICommand TestDnsServersCommand { get; }
+        public ICommand SelectDnsCommand { get; }
+        public ICommand SmartSelectDnsCommand { get; }
+        public ICommand ApplyCustomDnsCommand { get; }
+        public ICommand ToggleThemeCommand { get; }
+
+        #endregion
+
         #region Properties
 
         public bool IsConnected
         {
             get => isConnected;
-            set
+            private set
             {
                 if (SetProperty(ref isConnected, value))
                 {
-                    UpdateStatusAndTray();
+                    UpdateStatusText();
+                    ConnectionStateChanged?.Invoke();
                 }
             }
         }
@@ -350,91 +243,62 @@ namespace MITMConnect.ViewModels
         public bool IsConnecting
         {
             get => isConnecting;
-            set
+            private set
             {
                 if (SetProperty(ref isConnecting, value))
                 {
-                    UpdateStatusAndTray();
+                    UpdateStatusText();
+                    ConnectionStateChanged?.Invoke();
                 }
             }
         }
 
-        public string StatusText
-        {
-            get => statusText;
-            set => SetProperty(ref statusText, value);
-        }
-
-        public string LogText
-        {
-            get => logText;
-            set => SetProperty(ref logText, value);
-        }
-
-        public string DlSpeedText
-        {
-            get => dlSpeedText;
-            set => SetProperty(ref dlSpeedText, value);
-        }
-
-        public string UlSpeedText
-        {
-            get => ulSpeedText;
-            set => SetProperty(ref ulSpeedText, value);
-        }
-
-        public string DlTotalText
-        {
-            get => dlTotalText;
-            set => SetProperty(ref dlTotalText, value);
-        }
-
-        public string UlTotalText
-        {
-            get => ulTotalText;
-            set => SetProperty(ref ulTotalText, value);
-        }
-
-        public string PingText
-        {
-            get => pingText;
-            set => SetProperty(ref pingText, value);
-        }
-
-        public string JsonConfigText
-        {
-            get => jsonConfigText;
-            set => SetProperty(ref jsonConfigText, value);
-        }
-
-        public string TrayToolTipText
-        {
-            get => trayToolTipText;
-            set => SetProperty(ref trayToolTipText, value);
-        }
-
-        public string TrayToggleHeader
-        {
-            get => trayToggleHeader;
-            set => SetProperty(ref trayToggleHeader, value);
-        }
+        public string StatusText { get => statusText; set => SetProperty(ref statusText, value); }
+        public string LogText { get => logText; set => SetProperty(ref logText, value); }
+        public string DlSpeedText { get => dlSpeedText; set => SetProperty(ref dlSpeedText, value); }
+        public string UlSpeedText { get => ulSpeedText; set => SetProperty(ref ulSpeedText, value); }
+        public string DlTotalText { get => dlTotalText; set => SetProperty(ref dlTotalText, value); }
+        public string UlTotalText { get => ulTotalText; set => SetProperty(ref ulTotalText, value); }
+        public string PingText { get => pingText; set => SetProperty(ref pingText, value); }
+        public string JsonConfigText { get => jsonConfigText; set => SetProperty(ref jsonConfigText, value); }
 
         public int ProxyPort
         {
             get => proxyPort;
-            set => SetProperty(ref proxyPort, value);
+            set
+            {
+                if (SetProperty(ref proxyPort, value) && value is >= 1 and <= 65535)
+                {
+                    settingsService.Settings.ProxyPort = value;
+                    settingsService.SaveQuietly();
+                }
+            }
         }
 
         public string SelectedLogLevel
         {
             get => selectedLogLevel;
-            set => SetProperty(ref selectedLogLevel, value);
+            set
+            {
+                if (SetProperty(ref selectedLogLevel, value))
+                {
+                    settingsService.Settings.LogLevel = value;
+                    settingsService.SaveQuietly();
+                }
+            }
         }
 
         public bool DnsLogEnabled
         {
             get => dnsLogEnabled;
-            set => SetProperty(ref dnsLogEnabled, value);
+            set
+            {
+                if (SetProperty(ref dnsLogEnabled, value))
+                {
+                    settingsService.Settings.DnsLogEnabled = value;
+                    settingsService.SaveQuietly();
+                }
+            }
         }
 
         public bool IsGoogleIpSwitcherEnabled
@@ -444,6 +308,8 @@ namespace MITMConnect.ViewModels
             {
                 if (SetProperty(ref isGoogleIpSwitcherEnabled, value))
                 {
+                    settingsService.Settings.GoogleIpSwitcherEnabled = value;
+                    settingsService.SaveQuietly();
                 }
             }
         }
@@ -451,11 +317,235 @@ namespace MITMConnect.ViewModels
         public bool AccessLogEnabled
         {
             get => accessLogEnabled;
-            set => SetProperty(ref accessLogEnabled, value);
+            set
+            {
+                if (SetProperty(ref accessLogEnabled, value))
+                {
+                    settingsService.Settings.AccessLogEnabled = value;
+                    settingsService.SaveQuietly();
+                }
+            }
+        }
+        public string CustomDnsUrl { get => customDnsUrl; set => SetProperty(ref customDnsUrl, value); }
+        public bool IsUpdatingConfig { get => isUpdatingConfig; set => SetProperty(ref isUpdatingConfig, value); }
+
+        public bool MinimizeToTray
+        {
+            get => settingsService.Settings.MinimizeToTray;
+            set
+            {
+                if (settingsService.Settings.MinimizeToTray != value)
+                {
+                    settingsService.Settings.MinimizeToTray = value;
+                    OnPropertyChanged();
+                    settingsService.SaveQuietly();
+                }
+            }
         }
 
-        public Queue<long> DlHistory => dlHistory;
-        public Queue<long> UlHistory => ulHistory;
+        public string OnCloseAction
+        {
+            get => settingsService.Settings.OnCloseAction;
+            set
+            {
+                if (settingsService.Settings.OnCloseAction != value)
+                {
+                    settingsService.Settings.OnCloseAction = value;
+                    OnPropertyChanged();
+                    settingsService.SaveQuietly();
+                }
+            }
+        }
+
+        public bool StartWithWindows
+        {
+            get => settingsService.Settings.StartWithWindows;
+            set
+            {
+                if (settingsService.Settings.StartWithWindows != value)
+                {
+                    settingsService.Settings.StartWithWindows = value;
+                    OnPropertyChanged();
+                    settingsService.ApplyStartWithWindows(value);
+                    settingsService.SaveQuietly();
+                }
+            }
+        }
+
+        public bool StartMinimized
+        {
+            get => settingsService.Settings.StartMinimized;
+            set
+            {
+                if (settingsService.Settings.StartMinimized != value)
+                {
+                    settingsService.Settings.StartMinimized = value;
+                    OnPropertyChanged();
+                    settingsService.SaveQuietly();
+                }
+            }
+        }
+
+        public bool AutoConnect
+        {
+            get => settingsService.Settings.AutoConnect;
+            set
+            {
+                if (settingsService.Settings.AutoConnect != value)
+                {
+                    settingsService.Settings.AutoConnect = value;
+                    OnPropertyChanged();
+                    settingsService.SaveQuietly();
+                }
+            }
+        }
+
+        public bool IsDarkTheme
+        {
+            get => settingsService.Settings.IsDarkTheme;
+            set
+            {
+                if (settingsService.Settings.IsDarkTheme != value)
+                {
+                    settingsService.Settings.IsDarkTheme = value;
+                    OnPropertyChanged();
+                    App.ApplyTheme(value);
+                    settingsService.SaveQuietly();
+                }
+            }
+        }
+
+        public string SelectedLanguage
+        {
+            get => settingsService.Settings.Language;
+            set
+            {
+                string normalized = string.Equals(value, "fa", StringComparison.OrdinalIgnoreCase) ? "fa" : "en";
+                if (!string.Equals(settingsService.Settings.Language, normalized, StringComparison.OrdinalIgnoreCase))
+                {
+                    settingsService.Settings.Language = normalized;
+                    OnPropertyChanged();
+                    App.ApplyLanguage(normalized);
+                    settingsService.SaveQuietly();
+                }
+            }
+        }
+
+        public string ActiveDnsName
+        {
+            get => activeDnsName;
+            set => SetProperty(ref activeDnsName, value);
+        }
+
+        public string CertStatusText { get => certStatusText; set => SetProperty(ref certStatusText, value); }
+        public string CertExpiryText { get => certExpiryText; set => SetProperty(ref certExpiryText, value); }
+        public string CertThumbprintText { get => certThumbprintText; set => SetProperty(ref certThumbprintText, value); }
+        public bool IsCertValid { get => isCertValid; set => SetProperty(ref isCertValid, value); }
+
+        public string DiagInternetStatus { get => diagInternetStatus; set => SetProperty(ref diagInternetStatus, value); }
+        public string DiagCoreStatus { get => diagCoreStatus; set => SetProperty(ref diagCoreStatus, value); }
+        public string DiagPortStatus { get => diagPortStatus; set => SetProperty(ref diagPortStatus, value); }
+        public string DiagCertStatus { get => diagCertStatus; set => SetProperty(ref diagCertStatus, value); }
+        public string DiagProxyStatus { get => diagProxyStatus; set => SetProperty(ref diagProxyStatus, value); }
+        public bool IsDiagnosing { get => isDiagnosing; set => SetProperty(ref isDiagnosing, value); }
+        public bool ShowRepairButton { get => showRepairButton; set => SetProperty(ref showRepairButton, value); }
+        public string DiagnosticsLogs { get => diagnosticsLogs; set => SetProperty(ref diagnosticsLogs, value); }
+
+        #endregion
+
+        #region Certificate Management
+
+        public void RefreshCertificateInfo()
+        {
+            var info = certService.GetCertificateInfo();
+            CertStatusText = info.StatusSummary;
+            CertExpiryText = info.ExpiresAt.HasValue
+                ? $"{info.ExpiresAt.Value:yyyy-MM-dd} ({info.DaysRemaining} days remaining)"
+                : "Not generated yet";
+            CertThumbprintText = info.Thumbprint;
+            IsCertValid = info.IsValidAndTrusted;
+        }
+
+        private async Task InstallOrRepairCertAsync()
+        {
+            if (IsConnected || IsConnecting)
+            {
+                MessageBox.Show("Please disconnect before modifying the certificate.", "Disconnect First", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            UpdateLog("Verifying / installing 10-year Root CA certificate...");
+            bool ok = await certService.SetupCertificateAsync(UpdateLog);
+            RefreshCertificateInfo();
+
+            MessageBox.Show(
+                ok ? "Root CA certificate is installed and trusted!" : "Certificate setup failed. Check logs for details.",
+                "Certificate Setup",
+                MessageBoxButton.OK,
+                ok ? MessageBoxImage.Information : MessageBoxImage.Error);
+        }
+
+        private async Task RegenerateCertAsync()
+        {
+            if (IsConnected || IsConnecting)
+            {
+                MessageBox.Show("Please disconnect before regenerating the certificate.", "Disconnect First", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            var confirm = MessageBox.Show(
+                "This will remove the current Root CA and generate a fresh 10-year certificate.\n\nContinue?",
+                "Regenerate Certificate",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+
+            if (confirm != MessageBoxResult.Yes) return;
+
+            bool ok = await certService.RegenerateCertificateAsync(UpdateLog);
+            RefreshCertificateInfo();
+
+            MessageBox.Show(
+                ok ? "New 10-year Root CA certificate generated and installed!" : "Failed to regenerate certificate. See logs for details.",
+                "Regenerate Certificate",
+                MessageBoxButton.OK,
+                ok ? MessageBoxImage.Information : MessageBoxImage.Error);
+        }
+
+        private async Task UninstallCertAsync()
+        {
+            try
+            {
+                if (IsConnected || IsConnecting)
+                {
+                    MessageBox.Show("Please disconnect before uninstalling the certificate.", "Disconnect First", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+
+                var confirm = MessageBox.Show(
+                    "This will remove the local Root CA from the Windows trust store and delete mycert.crt / mycert.key.\n\n" +
+                    "A new 10-year certificate will be generated automatically the next time you Connect.\n\nContinue?",
+                    "Uninstall Certificate",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning);
+
+                if (confirm != MessageBoxResult.Yes) return;
+
+                UpdateLog("Uninstalling certificate...");
+                bool ok = await certService.UninstallCertificateAsync(UpdateLog);
+                RefreshCertificateInfo();
+
+                MessageBox.Show(
+                    ok ? "Certificate has been completely removed." : "Certificate uninstall failed; see logs for details.",
+                    "Uninstall Certificate",
+                    MessageBoxButton.OK,
+                    ok ? MessageBoxImage.Information : MessageBoxImage.Error);
+            }
+            catch (Exception ex)
+            {
+                UpdateLog($"Uninstall error: {ex.Message}");
+                MessageBox.Show($"Unexpected error during uninstall:\n\n{ex.Message}", "Uninstall Certificate", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
 
         #endregion
 
@@ -470,7 +560,10 @@ namespace MITMConnect.ViewModels
                 if (root == null) return;
 
                 var portVal = root["inbounds"]?[0]?["port"]?.GetValue<int>();
-                if (portVal.HasValue) proxyPort = portVal.Value;
+                if (portVal.HasValue && portVal.Value is >= 1 and <= 65535)
+                {
+                    proxyPort = portVal.Value;
+                }
 
                 var levelVal = root["log"]?["loglevel"]?.GetValue<string>();
                 if (levelVal != null) selectedLogLevel = levelVal;
@@ -479,18 +572,18 @@ namespace MITMConnect.ViewModels
                 if (dnsLogVal.HasValue) dnsLogEnabled = dnsLogVal.Value;
 
                 var accessVal = root["log"]?["access"]?.GetValue<string>();
-                accessLogEnabled = accessVal != "none";
+                accessLogEnabled = !string.IsNullOrEmpty(accessVal) && accessVal != "none";
 
-                var selectedIp = root["dns"]?["hosts"]?["google-main-services.redirect"]?.GetValue<string>();
-                isGoogleIpSwitcherEnabled = selectedIp != null;
+                var hosts = root["dns"]?["hosts"] as JsonObject;
+                string? selectedIp = hosts?["google.redirect"]?.GetValue<string>()
+                    ?? hosts?["google-main-services.redirect"]?.GetValue<string>();
+
+                isGoogleIpSwitcherEnabled = !string.IsNullOrEmpty(selectedIp);
                 OnPropertyChanged(nameof(IsGoogleIpSwitcherEnabled));
 
-                if (selectedIp != null)
+                foreach (var item in GoogleIps)
                 {
-                    foreach (var item in GoogleIps)
-                    {
-                        item.IsSelected = (item.Ip == selectedIp);
-                    }
+                    item.IsSelected = isGoogleIpSwitcherEnabled && item.Ip == selectedIp;
                 }
 
                 if (root["dns"]?["servers"] is JsonArray dnsServers)
@@ -501,12 +594,25 @@ namespace MITMConnect.ViewModels
                         if (serverObj["tag"]?.GetValue<string>() == "no-filter-dns")
                         {
                             var activeDnsAddress = serverObj["address"]?.GetValue<string>();
-                            if (activeDnsAddress != null)
+                            if (!string.IsNullOrEmpty(activeDnsAddress))
                             {
                                 string matchUrl = activeDnsAddress.Replace("h2c://", "https://");
+                                bool matchedPreset = false;
                                 foreach (var dns in DnsServers)
                                 {
-                                    dns.IsSelected = (dns.DohUrl == matchUrl);
+                                    bool isMatch = dns.DohUrl == matchUrl;
+                                    dns.IsSelected = isMatch;
+                                    if (isMatch)
+                                    {
+                                        matchedPreset = true;
+                                        ActiveDnsName = $"{dns.Name} ({dns.TestIp})";
+                                    }
+                                }
+
+                                if (!matchedPreset)
+                                {
+                                    CustomDnsUrl = matchUrl;
+                                    ActiveDnsName = matchUrl;
                                 }
                             }
                             break;
@@ -525,15 +631,72 @@ namespace MITMConnect.ViewModels
             }
         }
 
+        private void SyncPersistedSettingsToConfig()
+        {
+            try
+            {
+                var s = settingsService.Settings;
+                if (s.ProxyPort is < 1 or > 65535) return;
+
+                var root = JsonNode.Parse(JsonConfigText);
+                if (root == null) return;
+
+                bool changed = false;
+                if (root["inbounds"]?[0] is JsonObject inbound && inbound["port"]?.GetValue<int>() != s.ProxyPort)
+                {
+                    inbound["port"] = s.ProxyPort;
+                    changed = true;
+                }
+
+                if (root["log"] is JsonObject log)
+                {
+                    if (!string.IsNullOrWhiteSpace(s.LogLevel) && log["loglevel"]?.GetValue<string>() != s.LogLevel)
+                    {
+                        log["loglevel"] = s.LogLevel;
+                        changed = true;
+                    }
+                    if (log["dnsLog"]?.GetValue<bool>() != s.DnsLogEnabled)
+                    {
+                        log["dnsLog"] = s.DnsLogEnabled;
+                        changed = true;
+                    }
+                    string expectedAccess = s.AccessLogEnabled ? "access.log" : "none";
+                    if (log["access"]?.GetValue<string>() != expectedAccess)
+                    {
+                        log["access"] = expectedAccess;
+                        changed = true;
+                    }
+                }
+
+                if (s.GoogleIpSwitcherEnabled && !string.IsNullOrWhiteSpace(s.SelectedGoogleIp))
+                {
+                    ApplyGoogleRedirectToJson(root, s.SelectedGoogleIp);
+                    changed = true;
+                }
+
+                if (changed)
+                {
+                    JsonConfigText = FormatJson(root);
+                    File.WriteAllText(ConfigPath, JsonConfigText);
+                    LoadSettingsFromJson();
+                }
+            }
+            catch
+            {
+            }
+        }
+
         private void SaveEasySettings()
         {
             if (IsConnected || IsConnecting)
             {
-                MessageBox.Show(
-                    "Please disconnect before changing settings.",
-                    "Disconnect First",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
+                MessageBox.Show("Please disconnect before changing settings.", "Disconnect First", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            if (ProxyPort is < 1 or > 65535)
+            {
+                MessageBox.Show("Local Port must be between 1 and 65535.", "Invalid Port", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
@@ -554,27 +717,62 @@ namespace MITMConnect.ViewModels
                     log["access"] = AccessLogEnabled ? "access.log" : "none";
                 }
 
-                if (root["dns"]?["hosts"] is JsonObject hosts)
-                {
-                    if (IsGoogleIpSwitcherEnabled)
-                    {
-                        var selectedIp = GoogleIps.FirstOrDefault(x => x.IsSelected)?.Ip ?? "216.239.38.120";
-                        hosts["google-main-services.redirect"] = selectedIp;
-                    }
-                    else
-                    {
-                        hosts.Remove("google-main-services.redirect");
-                    }
-                }
+                string? activeGoogleIp = IsGoogleIpSwitcherEnabled
+                    ? (GoogleIps.FirstOrDefault(x => x.IsSelected)?.Ip ?? GoogleIps[0].Ip)
+                    : null;
 
-                JsonConfigText = root.ToString();
+                ApplyGoogleRedirectToJson(root, activeGoogleIp);
+
+                JsonConfigText = FormatJson(root);
                 File.WriteAllText(ConfigPath, JsonConfigText);
+                LoadSettingsFromJson();
 
                 MessageBox.Show("Settings saved and applied successfully!", "Success", MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (Exception ex)
             {
                 MessageBox.Show($"Failed to save settings: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private static void ApplyGoogleRedirectToJson(JsonNode root, string? googleIp)
+        {
+            if (root["dns"]?["hosts"] is JsonObject hosts)
+            {
+                hosts.Remove("google-main-services.redirect");
+                if (!string.IsNullOrEmpty(googleIp))
+                {
+                    hosts["google.redirect"] = googleIp;
+                }
+                else
+                {
+                    hosts.Remove("google.redirect");
+                }
+            }
+
+            if (root["outbounds"] is JsonArray outbounds)
+            {
+                foreach (var ob in outbounds)
+                {
+                    if (ob is not JsonObject obObj) continue;
+                    if (obObj["tag"]?.GetValue<string>() == "tls-repack-google")
+                    {
+                        if (!string.IsNullOrEmpty(googleIp))
+                        {
+                            if (obObj["settings"] is not JsonObject settingsObj)
+                            {
+                                settingsObj = new JsonObject();
+                                obObj["settings"] = settingsObj;
+                            }
+                            settingsObj["redirect"] = "google.redirect:443";
+                        }
+                        else
+                        {
+                            obObj.Remove("settings");
+                        }
+                        break;
+                    }
+                }
             }
         }
 
@@ -598,17 +796,17 @@ namespace MITMConnect.ViewModels
             var root = JsonNode.Parse(JsonConfigText);
             if (root == null) return;
 
-            if (root["dns"]?["hosts"] is JsonObject hosts)
-            {
-                hosts["google-main-services.redirect"] = selectedItem.Ip;
-            }
+            ApplyGoogleRedirectToJson(root, selectedItem.Ip);
 
-            JsonConfigText = root.ToString();
+            JsonConfigText = FormatJson(root);
             File.WriteAllText(ConfigPath, JsonConfigText);
 
+            IsGoogleIpSwitcherEnabled = true;
+            settingsService.Settings.SelectedGoogleIp = selectedItem.Ip;
+            settingsService.SaveQuietly();
             foreach (var item in GoogleIps)
             {
-                item.IsSelected = (item.Ip == selectedItem.Ip);
+                item.IsSelected = item.Ip == selectedItem.Ip;
             }
         }
 
@@ -618,11 +816,7 @@ namespace MITMConnect.ViewModels
 
             if (IsConnected || IsConnecting)
             {
-                MessageBox.Show(
-                    "Please disconnect before changing the Google IP.",
-                    "Disconnect First",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
+                MessageBox.Show("Please disconnect before changing the Google IP.", "Disconnect First", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
@@ -640,7 +834,6 @@ namespace MITMConnect.ViewModels
         private async Task SmartSelectGoogleIpAsync()
         {
             UpdateLog("Smart IP selection started. Testing Google IPs...");
-            
             await TestGoogleIpsAsync();
 
             var bestItem = GoogleIps
@@ -650,16 +843,12 @@ namespace MITMConnect.ViewModels
 
             if (bestItem == null)
             {
-                UpdateLog("Smart IP select failed: All Google IPs timed out. Check internet.");
-                MessageBox.Show(
-                    "All tested Google IPs timed out. Please check your internet connection and try again.",
-                    "No Response",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
+                UpdateLog("Smart IP select failed: All Google IPs timed out.");
+                MessageBox.Show("All tested Google IPs timed out. Please check your internet connection.", "No Response", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
-            UpdateLog($"Smart IP selection found fastest server: {bestItem.Ip} ({bestItem.LatencyMs} ms)");
+            UpdateLog($"Smart IP selection found fastest: {bestItem.Ip} ({bestItem.LatencyMs} ms)");
 
             try
             {
@@ -674,16 +863,12 @@ namespace MITMConnect.ViewModels
 
                 if (wasActive)
                 {
-                    UpdateLog("Seamlessly reconnecting proxy on fastest IP...");
+                    UpdateLog("Reconnecting proxy on fastest IP...");
                     await ConnectProxyAsync();
                 }
                 else
                 {
-                    MessageBox.Show(
-                        $"Fastest IP ({bestItem.Ip} — {bestItem.LatencyMs} ms) was selected and applied successfully!",
-                        "Smart IP Select Success",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Information);
+                    MessageBox.Show($"Fastest IP ({bestItem.Ip} — {bestItem.LatencyMs} ms) selected and applied!", "Smart IP Select", MessageBoxButton.OK, MessageBoxImage.Information);
                 }
             }
             catch (Exception ex)
@@ -693,20 +878,13 @@ namespace MITMConnect.ViewModels
             }
         }
 
-        #region DNS Server Methods
+        #endregion
 
-        private static readonly Lazy<HttpClient> _dohTestClient = new(() =>
-        {
-            var handler = new HttpClientHandler
-            {
-                ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
-            };
-            return new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(6) };
-        });
+        #region DNS Server Methods
 
         private async Task TestDnsServersAsync()
         {
-            var semaphore = new SemaphoreSlim(4);
+            using var semaphore = new SemaphoreSlim(4);
 
             var tasks = DnsServers.Select(async item =>
             {
@@ -723,9 +901,9 @@ namespace MITMConnect.ViewModels
                         if (dohLatency != -1)
                         {
                             bestDoh = bestDoh == -1 ? dohLatency : Math.Min(bestDoh, dohLatency);
-                            break; // First success is enough
+                            break;
                         }
-                        if (attempt == 0) await Task.Delay(300); // Brief pause before retry
+                        if (attempt == 0) await Task.Delay(300);
                     }
 
                     if (bestDoh != -1)
@@ -770,29 +948,23 @@ namespace MITMConnect.ViewModels
             await Task.WhenAll(tasks);
         }
 
-        /// <summary>
-        /// Sends a real DNS-over-HTTPS query using a shared HttpClient for consistent results.
-        /// </summary>
         private async Task<long> TestDohLatencyAsync(string dnsIp)
         {
             try
             {
-                var client = _dohTestClient.Value;
+                var client = DohTestClient.Value;
+                const string dnsQuery = "AAABAAABAAAAAAAAB2V4YW1wbGUDY29tAAABAAE";
+                string hostPart = dnsIp.Contains(':') && !dnsIp.StartsWith('[') ? $"[{dnsIp}]" : dnsIp;
 
-                string dnsQuery = "AAABAAABAAAAAAAAB2V4YW1wbGUDY29tAAABAAE";
-
-                var request = new HttpRequestMessage(HttpMethod.Get, $"https://{dnsIp}/dns-query?dns={dnsQuery}");
-                request.Headers.Accept.Add(new System.Net.Http.Headers.MediaTypeWithQualityHeaderValue("application/dns-message"));
+                using var request = new HttpRequestMessage(HttpMethod.Get, $"https://{hostPart}/dns-query?dns={dnsQuery}");
+                request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/dns-message"));
 
                 var sw = Stopwatch.StartNew();
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                var response = await client.SendAsync(request, cts.Token).ConfigureAwait(false);
+                using var response = await client.SendAsync(request, cts.Token).ConfigureAwait(false);
                 sw.Stop();
 
-                if ((int)response.StatusCode < 500)
-                    return sw.ElapsedMilliseconds;
-
-                return -1;
+                return (int)response.StatusCode < 500 ? sw.ElapsedMilliseconds : -1;
             }
             catch
             {
@@ -800,13 +972,13 @@ namespace MITMConnect.ViewModels
             }
         }
 
-
-        private void ApplyDnsToConfig(string dnsIp, string dohUrl)
+        private void ApplyDnsToConfig(string dnsIp, string dohUrl, string? sni = null, string? verifyNames = null)
         {
             var root = JsonNode.Parse(JsonConfigText);
             if (root == null) return;
 
-            string h2cAddress = $"h2c://{dnsIp}/dns-query";
+            string cleanIp = dnsIp.Trim('[', ']');
+            string h2cAddress = dohUrl.Replace("https://", "h2c://");
 
             if (root["dns"]?["servers"] is JsonArray servers)
             {
@@ -823,13 +995,35 @@ namespace MITMConnect.ViewModels
 
             if (root["dns"]?["hosts"] is JsonObject hosts)
             {
-                hosts["dns.redirect"] = new JsonArray(dnsIp);
+                hosts["dns.redirect"] = new JsonArray(cleanIp);
             }
 
-            JsonConfigText = root.ToString();
-            File.WriteAllText(ConfigPath, JsonConfigText);
+            if (root["outbounds"] is JsonArray outbounds)
+            {
+                foreach (var ob in outbounds)
+                {
+                    if (ob is not JsonObject obObj) continue;
+                    if (obObj["tag"]?.GetValue<string>() == "tls-repack-dns")
+                    {
+                        if (obObj["streamSettings"]?["tlsSettings"] is JsonObject tls)
+                        {
+                            if (!string.IsNullOrWhiteSpace(sni))
+                                tls["serverName"] = sni;
+                            if (!string.IsNullOrWhiteSpace(verifyNames))
+                                tls["verifyPeerCertByName"] = verifyNames;
+                        }
+                        break;
+                    }
+                }
+            }
 
-            UpdateLog($"DNS server changed to: {dnsIp} ({dohUrl})");
+            JsonConfigText = FormatJson(root);
+            File.WriteAllText(ConfigPath, JsonConfigText);
+            settingsService.Settings.SelectedDnsUrl = dohUrl;
+            settingsService.SaveQuietly();
+            var matched = DnsServers.FirstOrDefault(d => d.DohUrl == dohUrl);
+            ActiveDnsName = matched != null ? $"{matched.Name} ({cleanIp})" : cleanIp;
+            UpdateLog($"DNS server changed to: {cleanIp} ({dohUrl})");
         }
 
         private void SelectDns(DnsServerItem? selectedItem)
@@ -838,18 +1032,14 @@ namespace MITMConnect.ViewModels
 
             if (IsConnected || IsConnecting)
             {
-                MessageBox.Show(
-                    "Please disconnect before changing the DNS server.",
-                    "Disconnect First",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
+                MessageBox.Show("Please disconnect before changing the DNS server.", "Disconnect First", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
             try
             {
-                ApplyDnsToConfig(selectedItem.TestIp, selectedItem.DohUrl);
-                foreach (var item in DnsServers) item.IsSelected = (item.DohUrl == selectedItem.DohUrl);
+                ApplyDnsToConfig(selectedItem.TestIp, selectedItem.DohUrl, selectedItem.Sni, selectedItem.VerifyNames);
+                foreach (var item in DnsServers) item.IsSelected = item.DohUrl == selectedItem.DohUrl;
                 MessageBox.Show($"DNS switched to {selectedItem.Name} successfully!", "Success", MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (Exception ex)
@@ -871,11 +1061,7 @@ namespace MITMConnect.ViewModels
             if (bestItem == null)
             {
                 UpdateLog("Smart DNS select failed: All DNS servers timed out or blocked.");
-                MessageBox.Show(
-                    "All DNS servers are blocked or timed out on your network.\nTry entering a custom DNS URL manually.",
-                    "No Response",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
+                MessageBox.Show("All DNS servers are blocked or timed out.\nTry entering a custom DNS URL manually.", "No Response", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
@@ -890,8 +1076,8 @@ namespace MITMConnect.ViewModels
                     await DisconnectProxyAsync();
                 }
 
-                ApplyDnsToConfig(bestItem.TestIp, bestItem.DohUrl);
-                foreach (var item in DnsServers) item.IsSelected = (item.DohUrl == bestItem.DohUrl);
+                ApplyDnsToConfig(bestItem.TestIp, bestItem.DohUrl, bestItem.Sni, bestItem.VerifyNames);
+                foreach (var item in DnsServers) item.IsSelected = item.DohUrl == bestItem.DohUrl;
 
                 if (wasActive)
                 {
@@ -900,11 +1086,7 @@ namespace MITMConnect.ViewModels
                 }
                 else
                 {
-                    MessageBox.Show(
-                        $"Fastest DNS ({bestItem.Name} — {bestItem.LatencyMs} ms) selected and applied!",
-                        "Smart DNS Select Success",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Information);
+                    MessageBox.Show($"Fastest DNS ({bestItem.Name} — {bestItem.LatencyMs} ms) selected and applied!", "Smart DNS Select", MessageBoxButton.OK, MessageBoxImage.Information);
                 }
             }
             catch (Exception ex)
@@ -929,27 +1111,32 @@ namespace MITMConnect.ViewModels
             }
 
             string url = CustomDnsUrl.Trim();
-            if (!url.StartsWith("https://") && !url.StartsWith("h2c://"))
+            if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) &&
+                !url.StartsWith("h2c://", StringComparison.OrdinalIgnoreCase))
             {
                 url = "https://" + url;
             }
 
             try
             {
-                Uri.TryCreate(url, UriKind.Absolute, out var uri);
-                string dnsIp = uri?.Host ?? url;
+                if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+                {
+                    MessageBox.Show("Invalid URL format.", "Invalid URL", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
 
-                if (!System.Net.IPAddress.TryParse(dnsIp, out _))
+                string cleanIp = uri.Host.Trim('[', ']');
+                if (!IPAddress.TryParse(cleanIp, out _))
                 {
                     MessageBox.Show(
-                        $"The DNS URL must use an IP address (e.g. https://1.1.1.1/dns-query).\nHostname-based URLs like '{dnsIp}' cannot be used for dns.redirect.",
+                        $"The DNS URL must use an IP address (e.g. https://1.1.1.1/dns-query).\nHostname-based URLs like '{cleanIp}' cannot be used for dns.redirect.",
                         "IP Required",
                         MessageBoxButton.OK,
                         MessageBoxImage.Warning);
                     return;
                 }
 
-                ApplyDnsToConfig(dnsIp, url);
+                ApplyDnsToConfig(cleanIp, url);
                 foreach (var item in DnsServers) item.IsSelected = false;
                 MessageBox.Show($"Custom DNS applied: {url}", "Success", MessageBoxButton.OK, MessageBoxImage.Information);
             }
@@ -960,6 +1147,8 @@ namespace MITMConnect.ViewModels
         }
 
         #endregion
+
+        #region Diagnostics
 
         private async Task RunDiagnosticsAsync()
         {
@@ -975,10 +1164,10 @@ namespace MITMConnect.ViewModels
             DiagCertStatus = "Checking...";
             DiagProxyStatus = "Checking...";
 
-            bool hasErrors = false;
+            bool hasFixableErrors = false;
 
             DiagnosticsLogs += "[1/5] Verifying Xray core executable...\n";
-            await Task.Delay(400); // Small delay for gorgeous visual scanning effect
+            await Task.Delay(250);
             string xrayPath = Path.Combine(CoreFolder, "xray.exe");
             if (File.Exists(xrayPath))
             {
@@ -988,96 +1177,79 @@ namespace MITMConnect.ViewModels
             else
             {
                 DiagCoreStatus = "Failed";
-                DiagnosticsLogs += "  >> ERROR: xray.exe is missing from the Core folder!\n\n";
-                hasErrors = true;
+                DiagnosticsLogs += "  >> ERROR: xray.exe is missing from Core folder!\n\n";
             }
 
             DiagnosticsLogs += $"[2/5] Checking local port {ProxyPort} availability...\n";
-            await Task.Delay(400);
-            bool portFree = false;
-            try
+            await Task.Delay(250);
+            bool portFree = IsConnected && coreService.IsRunning;
+            if (!portFree)
             {
-                using (var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp))
+                try
                 {
-                    if (IsConnected || IsConnecting)
-                    {
-                        portFree = true; 
-                    }
-                    else
-                    {
-                        socket.Bind(new IPEndPoint(IPAddress.Loopback, ProxyPort));
-                        portFree = true;
-                    }
+                    using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+                    socket.Bind(new IPEndPoint(IPAddress.Loopback, ProxyPort));
+                    portFree = true;
                 }
-            }
-            catch
-            {
-                portFree = false;
+                catch
+                {
+                    portFree = false;
+                }
             }
 
             if (portFree)
             {
                 DiagPortStatus = "Passed";
-                DiagnosticsLogs += $"  >> Port {ProxyPort} is free and ready.\n\n";
+                DiagnosticsLogs += $"  >> Port {ProxyPort} is ready.\n\n";
             }
             else
             {
                 DiagPortStatus = "Failed";
-                DiagnosticsLogs += $"  >> ERROR: Port {ProxyPort} is already occupied by another application!\n\n";
-                hasErrors = true;
+                DiagnosticsLogs += $"  >> ERROR: Port {ProxyPort} is occupied by another application!\n\n";
             }
 
-            DiagnosticsLogs += "[3/5] Checking SSL Root CA certificate installation...\n";
-            await Task.Delay(400);
-            bool certOk = false;
-            try
-            {
-                certOk = certService.IsCertificateInstalled();
-            }
-            catch { }
+            DiagnosticsLogs += "[3/5] Checking SSL Root CA certificate (validity & trust)...\n";
+            await Task.Delay(250);
+            var certInfo = certService.GetCertificateInfo();
+            RefreshCertificateInfo();
 
-            if (certOk)
+            if (certInfo.IsValidAndTrusted && !certInfo.IsExpiringSoon)
             {
                 DiagCertStatus = "Passed";
-                DiagnosticsLogs += "  >> Root CA Certificate is trusted and installed in Current User store.\n\n";
+                DiagnosticsLogs += $"  >> Root CA is trusted and valid until {certInfo.ExpiresAt:yyyy-MM-dd} ({certInfo.DaysRemaining}d left).\n\n";
             }
             else
             {
                 DiagCertStatus = "Failed";
-                DiagnosticsLogs += "  >> ERROR: Root CA Certificate is not found or not trusted by Windows!\n\n";
-                hasErrors = true;
+                DiagnosticsLogs += $"  >> ERROR: Certificate issue ({certInfo.StatusSummary}).\n\n";
+                hasFixableErrors = true;
             }
 
             DiagnosticsLogs += "[4/5] Checking system registry proxy settings...\n";
-            await Task.Delay(400);
+            await Task.Delay(250);
             bool regProxyOk = true;
-            string details = "";
+            string details = string.Empty;
             try
             {
-                using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(InternetSettingsKey, false))
+                using RegistryKey? key = Registry.CurrentUser.OpenSubKey(InternetSettingsKey, false);
+                if (key != null)
                 {
-                    if (key != null)
-                    {
-                        var proxyEnabled = key.GetValue("ProxyEnable");
-                        var proxyServer = key.GetValue("ProxyServer") as string;
-                        string expectedProxy = $"http=127.0.0.1:{ProxyPort};https=127.0.0.1:{ProxyPort}";
+                    var proxyEnabled = key.GetValue("ProxyEnable");
+                    var proxyServer = key.GetValue("ProxyServer") as string;
+                    string expectedProxy = $"http=127.0.0.1:{ProxyPort};https=127.0.0.1:{ProxyPort}";
 
-                        if (IsConnected)
+                    if (IsConnected)
+                    {
+                        if (proxyEnabled == null || Convert.ToInt32(proxyEnabled) != 1 || proxyServer != expectedProxy)
                         {
-                            if (proxyEnabled == null || Convert.ToInt32(proxyEnabled) != 1 || proxyServer != expectedProxy)
-                            {
-                                regProxyOk = false;
-                                details = $"System proxy should be ENABLED and point to 127.0.0.1:{ProxyPort}, but it is disabled or points to {proxyServer}.";
-                            }
+                            regProxyOk = false;
+                            details = $"System proxy should point to 127.0.0.1:{ProxyPort}, but points to '{proxyServer ?? "none"}'.";
                         }
-                        else
-                        {
-                            if (proxyEnabled != null && Convert.ToInt32(proxyEnabled) == 1)
-                            {
-                                regProxyOk = false;
-                                details = $"System proxy should be DISABLED (Disconnected state), but it is enabled and points to {proxyServer}.";
-                            }
-                        }
+                    }
+                    else if (proxyEnabled != null && Convert.ToInt32(proxyEnabled) == 1)
+                    {
+                        regProxyOk = false;
+                        details = $"System proxy is still ENABLED ({proxyServer}) while disconnected.";
                     }
                 }
             }
@@ -1090,79 +1262,62 @@ namespace MITMConnect.ViewModels
             if (regProxyOk)
             {
                 DiagProxyStatus = "Passed";
-                DiagnosticsLogs += "  >> Windows proxy settings are aligned and correct.\n\n";
+                DiagnosticsLogs += "  >> Windows proxy settings are aligned.\n\n";
             }
             else
             {
                 DiagProxyStatus = "Failed";
                 DiagnosticsLogs += $"  >> ERROR: {details}\n\n";
-                hasErrors = true;
+                hasFixableErrors = true;
             }
 
-            DiagnosticsLogs += "[5/5] Checking internet connection...\n";
-            await Task.Delay(400);
-            
-            bool intlOk = false;
-            bool domesticOk = false;
+            DiagnosticsLogs += "[5/5] Checking internet connectivity...\n";
+            await Task.Delay(250);
 
-            string[] intlHosts = { "1.1.1.1", "8.8.8.8" };
-            foreach (var host in intlHosts)
-            {
-                try
-                {
-                    using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(1500));
-                    using var tcp = new System.Net.Sockets.TcpClient();
-                    await tcp.ConnectAsync(host, 53, cts.Token);
-                    intlOk = true;
-                    break;
-                }
-                catch { }
-            }
-
-            string[] domesticHosts = { "217.218.155.155", "178.22.122.100" };
-            foreach (var host in domesticHosts)
-            {
-                try
-                {
-                    using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(1500));
-                    using var tcp = new System.Net.Sockets.TcpClient();
-                    await tcp.ConnectAsync(host, 53, cts.Token);
-                    domesticOk = true;
-                    break;
-                }
-                catch { }
-            }
+            bool intlOk = await CanConnectAnyAsync(new[] { "1.1.1.1", "8.8.8.8" }, 443);
+            bool domesticOk = intlOk || await CanConnectAnyAsync(new[] { "217.218.155.155", "178.22.122.100" }, 53);
 
             if (intlOk)
             {
                 DiagInternetStatus = "Passed";
-                DiagnosticsLogs += "  >> International internet connectivity is active (Google/Cloudflare reachable).\n\n";
+                DiagnosticsLogs += "  >> International internet connectivity is active.\n\n";
             }
             else if (domesticOk)
             {
                 DiagInternetStatus = "Passed";
-                DiagnosticsLogs += "  >> WARNING: Intranet (Iran Domestic Network) is connected, but International Internet connectivity is currently blocked or offline!\n\n";
+                DiagnosticsLogs += "  >> WARNING: Domestic network reachable, international direct HTTPS blocked/offline.\n\n";
             }
             else
             {
                 DiagInternetStatus = "Failed";
-                DiagnosticsLogs += "  >> ERROR: Outbound internet connection timed out or is completely blocked! No local or international connection detected.\n\n";
-                hasErrors = true;
+                DiagnosticsLogs += "  >> ERROR: No outbound network connectivity detected.\n\n";
             }
 
             IsDiagnosing = false;
-            ShowRepairButton = hasErrors;
+            ShowRepairButton = hasFixableErrors;
 
-            if (hasErrors)
+            DiagnosticsLogs += "---------------------------------------------------------\n";
+            DiagnosticsLogs += hasFixableErrors
+                ? "SCAN COMPLETE: Fixable issues detected. Click 'AUTO-FIX ISSUES' to repair."
+                : "SCAN COMPLETE: Diagnostics finished.";
+        }
+
+        private static async Task<bool> CanConnectAnyAsync(IEnumerable<string> hosts, int port)
+        {
+            foreach (var host in hosts)
             {
-                DiagnosticsLogs += "---------------------------------------------------------\n";
-                DiagnosticsLogs += "SCAN COMPLETE: Anomalies were detected. Click 'AUTO-FIX NETWORK ISSUES' to repair them.";
+                try
+                {
+                    using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(1500));
+                    using var tcp = new TcpClient();
+                    await tcp.ConnectAsync(host, port, cts.Token);
+                    return true;
+                }
+                catch
+                {
+                }
             }
-            else
-            {
-                DiagnosticsLogs += "---------------------------------------------------------\n";
-                DiagnosticsLogs += "SCAN COMPLETE: No issues found! All diagnostics checks are green.";
-            }
+            return false;
         }
 
         private async Task AutoFixDiagnosticsAsync()
@@ -1171,51 +1326,45 @@ namespace MITMConnect.ViewModels
 
             IsDiagnosing = true;
             DiagnosticsLogs += "\n\n---------------------------------------------------------\n";
-            DiagnosticsLogs += "AUTOMATIC REPAIR STARTED. Fixing anomalies...\n\n";
+            DiagnosticsLogs += "AUTOMATIC REPAIR STARTED...\n\n";
 
             try
             {
                 if (DiagCertStatus == "Failed")
                 {
-                    DiagnosticsLogs += "[1/3] Repairing SSL Root CA certificate...\n";
+                    DiagnosticsLogs += "[1/2] Repairing 10-year SSL Root CA certificate...\n";
                     bool certFixed = await certService.SetupCertificateAsync(msg => DiagnosticsLogs += $"  >> {msg}\n");
+                    RefreshCertificateInfo();
                     if (certFixed)
                     {
                         DiagCertStatus = "Passed";
-                        DiagnosticsLogs += "  >> Certificate successfully repaired and trusted.\n\n";
-                    }
-                    else
-                    {
-                        DiagnosticsLogs += "  >> ERROR: Certificate repair failed. Please approve the Windows Security dialog.\n\n";
+                        DiagnosticsLogs += "  >> Certificate repaired and trusted.\n\n";
                     }
                 }
 
                 if (DiagProxyStatus == "Failed")
                 {
-                    DiagnosticsLogs += "[2/3] Repairing Windows registry proxy settings...\n";
+                    DiagnosticsLogs += "[2/2] Repairing Windows registry proxy settings...\n";
                     try
                     {
-                        using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(InternetSettingsKey, true))
+                        using RegistryKey? key = Registry.CurrentUser.OpenSubKey(InternetSettingsKey, true);
+                        if (key != null)
                         {
-                            if (key != null)
+                            if (IsConnected)
                             {
-                                if (IsConnected)
-                                {
-                                    key.SetValue("ProxyEnable", 1);
-                                    key.SetValue("ProxyServer", $"http=127.0.0.1:{ProxyPort};https=127.0.0.1:{ProxyPort}");
-                                    key.SetValue("ProxyOverride", "<local>;127.0.0.1;localhost");
-                                }
-                                else
-                                {
-                                    key.SetValue("ProxyEnable", 0);
-                                }
+                                key.SetValue("ProxyEnable", 1);
+                                key.SetValue("ProxyServer", $"http=127.0.0.1:{ProxyPort};https=127.0.0.1:{ProxyPort}");
+                                key.SetValue("ProxyOverride", "<local>;127.0.0.1;localhost");
+                            }
+                            else
+                            {
+                                key.SetValue("ProxyEnable", 0);
                             }
                         }
                         CoreService.InternetSetOption(IntPtr.Zero, CoreService.INTERNET_OPTION_SETTINGS_CHANGED, IntPtr.Zero, 0);
                         CoreService.InternetSetOption(IntPtr.Zero, CoreService.INTERNET_OPTION_REFRESH, IntPtr.Zero, 0);
-                        
                         DiagProxyStatus = "Passed";
-                        DiagnosticsLogs += "  >> Proxy registry settings successfully cleaned and repaired.\n\n";
+                        DiagnosticsLogs += "  >> Proxy registry settings repaired.\n\n";
                     }
                     catch (Exception ex)
                     {
@@ -1223,42 +1372,30 @@ namespace MITMConnect.ViewModels
                     }
                 }
 
-                if (DiagPortStatus == "Failed")
-                {
-                    DiagnosticsLogs += "[3/3] Handling port conflicts...\n";
-                    int suggestedPort = ProxyPort + 1;
-                    DiagnosticsLogs += $"  >> Port {ProxyPort} is blocked. Suggestion: Go to Settings and change the Local Port to {suggestedPort}.\n\n";
-                }
-
                 IsDiagnosing = false;
-                DiagnosticsLogs += "Re-running diagnostics to verify repair...\n\n";
                 await RunDiagnosticsAsync();
             }
             catch (Exception ex)
             {
-                DiagnosticsLogs += $"Repair encountered unexpected error: {ex.Message}\n";
+                DiagnosticsLogs += $"Repair error: {ex.Message}\n";
                 IsDiagnosing = false;
             }
         }
 
         #endregion
 
-        #region Command Methods
+        #region Connection & Config Commands
 
-        private async Task ToggleConnectionAsync()
+        public async Task ToggleConnectionAsync()
         {
             if (IsConnecting) return;
 
             try
             {
                 if (!IsConnected)
-                {
                     await ConnectProxyAsync();
-                }
                 else
-                {
                     await DisconnectProxyAsync();
-                }
             }
             catch (Exception ex)
             {
@@ -1268,55 +1405,86 @@ namespace MITMConnect.ViewModels
             }
         }
 
-        private async Task ConnectProxyAsync()
+        public async Task ConnectProxyAsync()
         {
-            IsConnecting = true;
-            UpdateLog("Initializing Engine...");
-
-            bool certReady = await certService.SetupCertificateAsync(UpdateLog);
-            if (certReady)
+            await connectionLock.WaitAsync();
+            try
             {
-                bool coreStarted = await coreService.StartCoreAsync(UpdateLog, ProxyPort);
-                if (coreStarted)
+                if (IsConnected || IsConnecting) return;
+
+                IsConnecting = true;
+                UpdateLog("Initializing Engine...");
+
+                bool certReady = await certService.SetupCertificateAsync(UpdateLog);
+                RefreshCertificateInfo();
+
+                if (certReady)
                 {
-                    IsConnected = true;
-                    ResetTrafficStats();
-                    monitorTimer.Start();
-                    UpdateLog("Secure Tunnel Established.");
+                    bool coreStarted = await coreService.StartCoreAsync(UpdateLog, ProxyPort);
+                    if (coreStarted)
+                    {
+                        IsConnected = true;
+                        ResetTrafficStats();
+                        monitorStopwatch.Restart();
+                        monitorTimer.Start();
+                        UpdateLog("Secure Tunnel Established.");
+                    }
+                    else
+                    {
+                        IsConnected = false;
+                        UpdateLog("Engine failed to start.");
+                    }
                 }
                 else
                 {
                     IsConnected = false;
-                    UpdateLog("Engine failed to start.");
+                    UpdateLog("Certificate authorization failed.");
                 }
             }
-            else
+            finally
             {
-                IsConnected = false;
-                UpdateLog("Certificate authorization failed.");
+                IsConnecting = false;
+                connectionLock.Release();
             }
-            IsConnecting = false;
         }
 
         public async Task DisconnectProxyAsync()
         {
-            await coreService.StopCoreAsync(UpdateLog);
+            await connectionLock.WaitAsync();
+            try
+            {
+                monitorTimer.Stop();
+                monitorStopwatch.Reset();
+                await coreService.StopCoreAsync(UpdateLog);
+                IsConnected = false;
+                UpdateLog("System Offline.");
+
+                lock (dlHistory)
+                {
+                    dlHistory.Clear();
+                    for (int i = 0; i < 50; i++) dlHistory.Enqueue(0);
+                }
+                lock (ulHistory)
+                {
+                    ulHistory.Clear();
+                    for (int i = 0; i < 50; i++) ulHistory.Enqueue(0);
+                }
+
+                TrafficUpdated?.Invoke(0, 0);
+                ResetTrafficStats();
+            }
+            finally
+            {
+                connectionLock.Release();
+            }
+        }
+
+        private void CoreService_CoreExitedUnexpectedly(object? sender, EventArgs e)
+        {
             monitorTimer.Stop();
+            monitorStopwatch.Reset();
             IsConnected = false;
-            UpdateLog("System Offline.");
-
-            lock (dlHistory)
-            {
-                dlHistory.Clear();
-                for (int i = 0; i < 50; i++) dlHistory.Enqueue(0);
-            }
-            lock (ulHistory)
-            {
-                ulHistory.Clear();
-                for (int i = 0; i < 50; i++) ulHistory.Enqueue(0);
-            }
-
-            TrafficUpdated?.Invoke(0, 0);
+            IsConnecting = false;
             ResetTrafficStats();
         }
 
@@ -1328,18 +1496,14 @@ namespace MITMConnect.ViewModels
             }
             catch (JsonException ex)
             {
-                MessageBox.Show(
-                    $"Invalid JSON \u2014 nothing was saved.\n\n{ex.Message}",
-                    "Save Failed",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Error);
+                MessageBox.Show($"Invalid JSON — nothing was saved.\n\n{ex.Message}", "Save Failed", MessageBoxButton.OK, MessageBoxImage.Error);
                 return;
             }
 
             try
             {
                 File.WriteAllText(ConfigPath, JsonConfigText);
-                LoadSettingsFromJson(); // Re-parse values into easy settings
+                LoadSettingsFromJson();
                 MessageBox.Show("Configuration Saved Successfully!", "Saved", MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (Exception ex)
@@ -1366,214 +1530,141 @@ namespace MITMConnect.ViewModels
 
         private async Task UpdateConfigFromGithubAsync()
         {
-            if (IsConnected || IsConnecting)
-            {
-                MessageBox.Show(
-                    "Please disconnect before updating the configuration from GitHub.",
-                    "Disconnect First",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-                return;
-            }
+            if (IsConnecting || IsUpdatingConfig) return;
 
             IsUpdatingConfig = true;
             UpdateLog("Starting configuration update from GitHub...");
 
-            string[] urls = new[]
+            string[] urls =
             {
-                "https://raw.githubusercontent.com/patterniha/MITM-DomainFronting/main/Xray-config/MITM-DomainFronting.json",
-                "https://raw.githubusercontent.com/patterniha/MITM-DomainFronting/refs/heads/main/Xray-config/MITM-DomainFronting.json"
+                "https://raw.githubusercontent.com/patterniha/MITM-DomainFronting/refs/heads/main/Subscription/MITM-DomainFronting.json",
+                "https://raw.githubusercontent.com/patterniha/MITM-DomainFronting/main/Xray-config/MITM-DomainFronting.json"
             };
+
+            bool wasConnected = IsConnected;
 
             try
             {
                 string? downloadedJson = null;
 
-                using (var client = new HttpClient())
+                var handler = new HttpClientHandler();
+                if (wasConnected)
                 {
-                    client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) MITMConnect/1.0");
-                    client.Timeout = TimeSpan.FromSeconds(15);
-
-                    foreach (var url in urls)
-                    {
-                        try
-                        {
-                            UpdateLog($"Trying: {url}");
-                            downloadedJson = await client.GetStringAsync(url);
-                            if (!string.IsNullOrWhiteSpace(downloadedJson))
-                            {
-                                UpdateLog($"Successfully downloaded from: {url}");
-                                break;
-                            }
-                        }
-                        catch (Exception urlEx)
-                        {
-                            UpdateLog($"Failed ({url}): {urlEx.Message}. Trying next...");
-                        }
-                    }
-
-                    if (string.IsNullOrWhiteSpace(downloadedJson))
-                    {
-                        throw new Exception("All download URLs failed. Check your internet connection.");
-                    }
-
-                    var githubRoot = JsonNode.Parse(downloadedJson);
-                    if (githubRoot == null)
-                    {
-                        throw new Exception("Failed to parse downloaded JSON.");
-                    }
-
-                    UpdateLog("Successfully fetched configuration. Merging user settings...");
-
-                    int currentPort = ProxyPort;
-                    string currentLogLevel = SelectedLogLevel;
-                    bool currentDnsLog = DnsLogEnabled;
-                    bool currentAccessLog = AccessLogEnabled;
-                    
-                    var activeGoogleIpItem = GoogleIps.FirstOrDefault(x => x.IsSelected);
-                    string? activeGoogleIp = activeGoogleIpItem?.Ip;
-
-                    var activeDnsItem = DnsServers.FirstOrDefault(x => x.IsSelected);
-
-                    if (githubRoot["inbounds"]?[0] is JsonObject inbound)
-                    {
-                        inbound["port"] = currentPort;
-                        UpdateLog($"Merged proxy port: {currentPort}");
-                    }
-
-                    if (githubRoot["log"] is JsonObject log)
-                    {
-                        log["loglevel"] = currentLogLevel;
-                        log["dnsLog"] = currentDnsLog;
-                        log["access"] = currentAccessLog ? "access.log" : "none";
-                        UpdateLog($"Merged logging settings");
-                    }
-
-                    if (!string.IsNullOrEmpty(activeGoogleIp))
-                    {
-                        if (githubRoot["dns"]?["hosts"] is JsonObject hosts)
-                        {
-                            hosts["google-main-services.redirect"] = activeGoogleIp;
-                            UpdateLog($"Merged active Google redirect IP: {activeGoogleIp}");
-                        }
-                    }
-
-                    if (activeDnsItem != null)
-                    {
-                        string h2cAddr = $"h2c://{activeDnsItem.TestIp}/dns-query";
-                        if (githubRoot["dns"]?["servers"] is JsonArray dnsServers)
-                        {
-                            foreach (var srv in dnsServers)
-                            {
-                                if (srv is not JsonObject srvObj) continue;
-                                if (srvObj["tag"]?.GetValue<string>() == "no-filter-dns")
-                                {
-                                    srvObj["address"] = h2cAddr;
-                                    break;
-                                }
-                            }
-                        }
-                        if (githubRoot["dns"]?["hosts"] is JsonObject dnsHosts)
-                        {
-                            dnsHosts["dns.redirect"] = new JsonArray(activeDnsItem.TestIp);
-                        }
-                        UpdateLog($"Merged active DNS: {activeDnsItem.Name} ({activeDnsItem.TestIp})");
-                    }
-
-                    if (githubRoot["dns"]?["servers"] is JsonArray srvArray)
-                    {
-                        bool hasUniversalLocalhost = false;
-                        foreach (var srv in srvArray)
-                        {
-                            if (srv is not JsonObject srvObj2) continue;
-                            if (srvObj2["address"]?.GetValue<string>() == "localhost" && srvObj2["domains"] == null)
-                            {
-                                hasUniversalLocalhost = true;
-                                break;
-                            }
-                        }
-                        if (!hasUniversalLocalhost)
-                        {
-                            var fallback = new JsonObject
-                            {
-                                ["address"] = "localhost",
-                                ["finalQuery"] = true
-                            };
-                            srvArray.Add(fallback);
-                            UpdateLog("Added localhost DNS fallback for ISP compatibility.");
-                        }
-                    }
-
-                    string mergedJson = githubRoot.ToString();
-                    File.WriteAllText(ConfigPath, mergedJson);
-                    JsonConfigText = mergedJson;
-
-                    LoadSettingsFromJson();
-
-                    UpdateLog("Configuration successfully updated from GitHub and merged!");
-                    MessageBox.Show(
-                        "Latest configuration downloaded from GitHub and merged with your active settings successfully!",
-                        "Update Successful",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Information);
+                    handler.Proxy = new WebProxy($"http://127.0.0.1:{ProxyPort}");
+                    handler.UseProxy = true;
+                    UpdateLog($"Using active tunnel proxy (127.0.0.1:{ProxyPort}) for GitHub download...");
                 }
+
+                using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
+                client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) MITMConnect/1.3");
+
+                foreach (var url in urls)
+                {
+                    try
+                    {
+                        UpdateLog($"Trying: {url}");
+                        downloadedJson = await client.GetStringAsync(url);
+                        if (!string.IsNullOrWhiteSpace(downloadedJson))
+                        {
+                            UpdateLog($"Successfully downloaded from: {url}");
+                            break;
+                        }
+                    }
+                    catch (Exception urlEx)
+                    {
+                        UpdateLog($"Failed ({url}): {urlEx.Message}");
+                    }
+                }
+
+                if (string.IsNullOrWhiteSpace(downloadedJson))
+                {
+                    throw new Exception("All download URLs failed. Try connecting first or check your internet connection.");
+                }
+
+                var githubRoot = JsonNode.Parse(downloadedJson) ?? throw new Exception("Failed to parse downloaded JSON.");
+                UpdateLog("Merging user settings into downloaded config...");
+
+                if (githubRoot["inbounds"]?[0] is JsonObject inbound)
+                {
+                    inbound["port"] = ProxyPort;
+                }
+
+                if (githubRoot["log"] is JsonObject log)
+                {
+                    log["loglevel"] = SelectedLogLevel;
+                    log["dnsLog"] = DnsLogEnabled;
+                    log["access"] = AccessLogEnabled ? "access.log" : "none";
+                }
+
+                var activeGoogleIp = IsGoogleIpSwitcherEnabled ? GoogleIps.FirstOrDefault(x => x.IsSelected)?.Ip : null;
+                if (!string.IsNullOrEmpty(activeGoogleIp))
+                {
+                    ApplyGoogleRedirectToJson(githubRoot, activeGoogleIp);
+                }
+
+                var activeDnsItem = DnsServers.FirstOrDefault(x => x.IsSelected);
+                if (activeDnsItem != null)
+                {
+                    string h2cAddr = activeDnsItem.DohUrl.Replace("https://", "h2c://");
+                    if (githubRoot["dns"]?["servers"] is JsonArray dnsServers)
+                    {
+                        foreach (var srv in dnsServers)
+                        {
+                            if (srv is JsonObject srvObj && srvObj["tag"]?.GetValue<string>() == "no-filter-dns")
+                            {
+                                srvObj["address"] = h2cAddr;
+                                break;
+                            }
+                        }
+                    }
+                    if (githubRoot["dns"]?["hosts"] is JsonObject dnsHosts)
+                    {
+                        dnsHosts["dns.redirect"] = new JsonArray(activeDnsItem.TestIp);
+                    }
+                }
+
+                if (githubRoot["dns"]?["servers"] is JsonArray srvArray)
+                {
+                    bool hasUniversalLocalhost = srvArray
+                        .OfType<JsonObject>()
+                        .Any(s => s["address"]?.GetValue<string>() == "localhost" && s["domains"] == null);
+
+                    if (!hasUniversalLocalhost)
+                    {
+                        srvArray.Add(new JsonObject
+                        {
+                            ["address"] = "localhost",
+                            ["finalQuery"] = true
+                        });
+                    }
+                }
+
+                if (wasConnected)
+                {
+                    await DisconnectProxyAsync();
+                }
+
+                string mergedJson = FormatJson(githubRoot);
+                File.WriteAllText(ConfigPath, mergedJson);
+                JsonConfigText = mergedJson;
+                LoadSettingsFromJson();
+
+                if (wasConnected)
+                {
+                    await ConnectProxyAsync();
+                }
+
+                UpdateLog("Configuration successfully updated from GitHub!");
+                MessageBox.Show("Latest configuration downloaded and merged successfully!", "Update Successful", MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (Exception ex)
             {
                 UpdateLog($"GitHub Update Error: {ex.Message}");
-                MessageBox.Show(
-                    $"Failed to update configuration from GitHub:\n\n{ex.Message}",
-                    "Update Failed",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Error);
+                MessageBox.Show($"Failed to update configuration from GitHub:\n\n{ex.Message}", "Update Failed", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
             {
                 IsUpdatingConfig = false;
-            }
-        }
-
-        private async Task UninstallCertAsync()
-        {
-            try
-            {
-                if (IsConnected || IsConnecting)
-                {
-                    MessageBox.Show(
-                        "Please disconnect before uninstalling the certificate.",
-                        "Disconnect First",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Warning);
-                    return;
-                }
-
-                MessageBoxResult confirm = MessageBox.Show(
-                    "This will remove the local Root CA from the Windows trust store and delete the key files.\n\n" +
-                    "A new certificate will be generated automatically the next time you press Connect.\n\n" +
-                    "Continue?",
-                    "Uninstall Certificate",
-                    MessageBoxButton.YesNo,
-                    MessageBoxImage.Warning);
-
-                if (confirm != MessageBoxResult.Yes) return;
-
-                UpdateLog("Uninstalling certificate...");
-                bool ok = await certService.UninstallCertificateAsync(UpdateLog);
-
-                MessageBox.Show(
-                    ok ? "Certificate has been uninstalled." : "Certificate uninstall failed; see log for details.",
-                    "Uninstall Certificate",
-                    MessageBoxButton.OK,
-                    ok ? MessageBoxImage.Information : MessageBoxImage.Error);
-            }
-            catch (Exception ex)
-            {
-                UpdateLog($"Uninstall error: {ex.Message}");
-                MessageBox.Show(
-                    $"Unexpected error during uninstall:\n\n{ex.Message}",
-                    "Uninstall Certificate",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Error);
             }
         }
 
@@ -1595,19 +1686,24 @@ namespace MITMConnect.ViewModels
 
         private async void MonitorTimer_Elapsed(object? sender, ElapsedEventArgs e)
         {
-            if (isMonitoring) return;
-            isMonitoring = true;
+            if (Interlocked.Exchange(ref isMonitoringFlag, 1) == 1) return;
 
             try
             {
+                double elapsedSec = Math.Max(0.5, monitorStopwatch.Elapsed.TotalSeconds);
+                monitorStopwatch.Restart();
+
                 long currentBytesReceived = GetTotalBytes(true);
                 long currentBytesSent = GetTotalBytes(false);
 
-                long dlSpeed = Math.Max(0, currentBytesReceived - previousBytesReceived);
-                long ulSpeed = Math.Max(0, currentBytesSent - previousBytesSent);
+                long dlDelta = Math.Max(0, currentBytesReceived - previousBytesReceived);
+                long ulDelta = Math.Max(0, currentBytesSent - previousBytesSent);
 
-                totalSessionBytesReceived += dlSpeed;
-                totalSessionBytesSent += ulSpeed;
+                long dlSpeed = (long)(dlDelta / elapsedSec);
+                long ulSpeed = (long)(ulDelta / elapsedSec);
+
+                totalSessionBytesReceived += dlDelta;
+                totalSessionBytesSent += ulDelta;
 
                 previousBytesReceived = currentBytesReceived;
                 previousBytesSent = currentBytesSent;
@@ -1631,7 +1727,7 @@ namespace MITMConnect.ViewModels
 
                 TrafficUpdated?.Invoke(dlSpeed, ulSpeed);
 
-                long latency = await CheckTcpLatencyAsync("www.google.com", 443);
+                long latency = await CheckTcpLatencyAsync("216.239.38.120", 443);
                 PingText = latency != -1 ? $"{latency} ms" : "Timeout";
             }
             catch (Exception ex)
@@ -1640,20 +1736,22 @@ namespace MITMConnect.ViewModels
             }
             finally
             {
-                isMonitoring = false;
+                Interlocked.Exchange(ref isMonitoringFlag, 0);
             }
         }
 
         private void NetworkChange_NetworkAvailabilityChanged(object? sender, NetworkAvailabilityEventArgs e)
         {
-            Task.Run(async () =>
+            if (!e.IsAvailable || !IsConnected || IsConnecting) return;
+
+            _ = Task.Run(async () =>
             {
                 try
                 {
-                    if (e.IsAvailable && IsConnected && !IsConnecting)
+                    if (IsConnected && !IsConnecting)
                     {
-                        UpdateLog("Network adapted; re-routing...");
-                        await coreService.StopCoreAsync(UpdateLog);
+                        UpdateLog("Network changed; re-establishing tunnel...");
+                        await DisconnectProxyAsync();
                         await ConnectProxyAsync();
                     }
                 }
@@ -1668,37 +1766,26 @@ namespace MITMConnect.ViewModels
         {
             try
             {
-                System.Net.IPAddress[] addresses;
-                
-                if (System.Net.IPAddress.TryParse(hostOrIp, out var ipAddress))
-                {
-                    addresses = new[] { ipAddress };
-                }
-                else
-                {
-                    addresses = await System.Net.Dns.GetHostAddressesAsync(hostOrIp).ConfigureAwait(false);
-                }
+                IPAddress[] addresses = IPAddress.TryParse(hostOrIp, out var ipAddress)
+                    ? new[] { ipAddress }
+                    : await Dns.GetHostAddressesAsync(hostOrIp).ConfigureAwait(false);
 
-                if (addresses == null || addresses.Length == 0) return -1;
-                
+                if (addresses.Length == 0) return -1;
+
                 var targetAddress = addresses.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork) ?? addresses[0];
 
-                using (var socket = new Socket(targetAddress.AddressFamily, SocketType.Stream, ProtocolType.Tcp))
+                using var socket = new Socket(targetAddress.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+                var sw = Stopwatch.StartNew();
+
+                var connectTask = socket.ConnectAsync(targetAddress, port);
+                var delayTask = Task.Delay(2000);
+
+                var completedTask = await Task.WhenAny(connectTask, delayTask).ConfigureAwait(false);
+                sw.Stop();
+
+                if (completedTask == connectTask && socket.Connected)
                 {
-                    socket.NoDelay = true; // Disable Nagle's algorithm for instant handshake
-                    
-                    var sw = Stopwatch.StartNew();
-                    
-                    var connectTask = socket.ConnectAsync(targetAddress, port);
-                    var delayTask = Task.Delay(2000); // 2 seconds timeout
-                    
-                    var completedTask = await Task.WhenAny(connectTask, delayTask).ConfigureAwait(false);
-                    sw.Stop();
-                    
-                    if (completedTask == connectTask && socket.Connected)
-                    {
-                        return sw.ElapsedMilliseconds;
-                    }
+                    return sw.ElapsedMilliseconds;
                 }
             }
             catch
@@ -1720,33 +1807,34 @@ namespace MITMConnect.ViewModels
             PingText = "-- ms";
         }
 
-        private long GetTotalBytes(bool isReceived)
+        private static long GetTotalBytes(bool isReceived)
         {
             long total = 0;
             try
             {
                 foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
                 {
-                    if (ni.OperationalStatus == OperationalStatus.Up && ni.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+                    if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback ||
+                        ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel) continue;
+
+                    try
                     {
-                        try
-                        {
-                            IPv4InterfaceStatistics stats = ni.GetIPv4Statistics();
-                            total += isReceived ? stats.BytesReceived : stats.BytesSent;
-                        }
-                        catch (NetworkInformationException)
-                        {
-                        }
+                        var stats = ni.GetIPv4Statistics();
+                        total += isReceived ? stats.BytesReceived : stats.BytesSent;
+                    }
+                    catch (NetworkInformationException)
+                    {
                     }
                 }
             }
-            catch (Exception)
+            catch
             {
             }
             return total;
         }
 
-        private string FormatSize(long bytes)
+        private static string FormatSize(long bytes)
         {
             if (bytes >= 1048576) return (bytes / 1048576.0).ToString("0.00") + " MB";
             if (bytes >= 1024) return (bytes / 1024.0).ToString("0.00") + " KB";
@@ -1757,8 +1845,8 @@ namespace MITMConnect.ViewModels
 
         #region Helpers
 
-        private readonly List<string> logLines = new List<string> { "--- MITMCONNECT SYSTEM LOGS STACK ---" };
-        private string logHistoryText = "--- MITMCONNECT SYSTEM LOGS STACK ---";
+        private readonly List<string> logLines = new() { "--- MITMCONNECT SYSTEM LOGS ---" };
+        private string logHistoryText = "--- MITMCONNECT SYSTEM LOGS ---";
 
         public string LogHistoryText
         {
@@ -1768,26 +1856,40 @@ namespace MITMConnect.ViewModels
 
         private void UpdateLog(string msg)
         {
-            LogText = msg;
             string timestamp = DateTime.Now.ToString("HH:mm:ss");
             string line = $"[{timestamp}] {msg}";
+            string snapshot;
 
             lock (logLines)
             {
                 logLines.Add(line);
-
                 while (logLines.Count > 300)
                 {
-                    logLines.RemoveAt(1); // Keep the header at index 0
+                    logLines.RemoveAt(1);
                 }
 
-                var sb = new System.Text.StringBuilder(logLines.Count * 60);
+                var sb = new StringBuilder(logLines.Count * 60);
                 for (int i = 0; i < logLines.Count; i++)
                 {
                     if (i > 0) sb.AppendLine();
                     sb.Append(logLines[i]);
                 }
-                LogHistoryText = sb.ToString();
+                snapshot = sb.ToString();
+            }
+
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher != null && !dispatcher.CheckAccess())
+            {
+                dispatcher.BeginInvoke(() =>
+                {
+                    LogText = msg;
+                    LogHistoryText = snapshot;
+                });
+            }
+            else
+            {
+                LogText = msg;
+                LogHistoryText = snapshot;
             }
         }
 
@@ -1796,40 +1898,28 @@ namespace MITMConnect.ViewModels
             lock (logLines)
             {
                 logLines.Clear();
-                logLines.Add("--- MITMCONNECT SYSTEM LOGS STACK ---");
+                logLines.Add("--- MITMCONNECT SYSTEM LOGS ---");
                 LogHistoryText = string.Join(Environment.NewLine, logLines);
             }
         }
 
-        private void UpdateStatusAndTray()
+        private void UpdateStatusText()
         {
-            if (IsConnecting)
-            {
-                StatusText = "CONNECTING...";
-                TrayToolTipText = "MITMConnect — Connecting...";
-                TrayToggleHeader = "Connecting...";
-            }
-            else if (IsConnected)
-            {
-                StatusText = "PROTECTION SECURED";
-                TrayToolTipText = "MITMConnect — Connected";
-                TrayToggleHeader = "Disconnect";
-            }
-            else
-            {
-                StatusText = "SYSTEM STANDBY";
-                TrayToolTipText = "MITMConnect — Disconnected";
-                TrayToggleHeader = "Connect";
-            }
+            if (IsConnecting) StatusText = "Connecting...";
+            else if (IsConnected) StatusText = "Connected";
+            else StatusText = "Disconnected";
+        }
+
+        private static string FormatJson(JsonNode node)
+        {
+            return node.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
         }
 
         private static string LoadDefaultConfig()
         {
             var assembly = typeof(MainViewModel).Assembly;
             using Stream? stream = assembly.GetManifestResourceStream(DefaultConfigResourceName)
-                ?? throw new InvalidOperationException(
-                    $"Embedded resource '{DefaultConfigResourceName}' was not found. " +
-                    "Verify the EmbeddedResource entry in the project file.");
+                ?? throw new InvalidOperationException($"Embedded resource '{DefaultConfigResourceName}' was not found.");
             using var reader = new StreamReader(stream);
             return reader.ReadToEnd();
         }
@@ -1846,31 +1936,17 @@ namespace MITMConnect.ViewModels
 
         protected virtual void Dispose(bool disposing)
         {
-            if (!isDisposed)
+            if (isDisposed) return;
+
+            if (disposing)
             {
-                if (disposing)
-                {
-                    try
-                    {
-                        NetworkChange.NetworkAvailabilityChanged -= NetworkChange_NetworkAvailabilityChanged;
-                    }
-                    catch { }
-
-                    try
-                    {
-                        monitorTimer.Stop();
-                        monitorTimer.Dispose();
-                    }
-                    catch { }
-
-                    try
-                    {
-                        Task.Run(async () => await coreService.StopCoreAsync(s => { })).Wait(3000);
-                    }
-                    catch { }
-                }
-                isDisposed = true;
+                try { NetworkChange.NetworkAvailabilityChanged -= NetworkChange_NetworkAvailabilityChanged; } catch { }
+                try { coreService.CoreExitedUnexpectedly -= CoreService_CoreExitedUnexpectedly; } catch { }
+                try { monitorTimer.Stop(); monitorTimer.Dispose(); } catch { }
+                connectionLock.Dispose();
             }
+
+            isDisposed = true;
         }
 
         ~MainViewModel()
@@ -1879,5 +1955,10 @@ namespace MITMConnect.ViewModels
         }
 
         #endregion
+    }
+
+    public sealed record LanguageOption(string Code, string DisplayName)
+    {
+        public override string ToString() => DisplayName;
     }
 }

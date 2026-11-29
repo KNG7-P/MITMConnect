@@ -1,0 +1,32 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <SolidColorBrush x:Key="AppBackgroundBrush" Color="#F4F6F8"/>
+    <SolidColorBrush x:Key="SidebarBgBrush" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="TitleBarBgBrush" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="CardBgBrush" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="ElevatedBgBrush" Color="#F0F3F6"/>
+    <SolidColorBrush x:Key="CardBorderBrush" Color="#E1E5EA"/>
+    <SolidColorBrush x:Key="HoverBgBrush" Color="#EAEFF3"/>
+    <SolidColorBrush x:Key="ActiveTabBgBrush" Color="#ECF9DF"/>
+
+    <SolidColorBrush x:Key="PrimaryGreenBrush" Color="#6BC918"/>
+    <SolidColorBrush x:Key="BrightGreenBrush" Color="#5BB30E"/>
+    <SolidColorBrush x:Key="SoftGreenBrush" Color="#4D9E08"/>
+    <SolidColorBrush x:Key="PrimaryButtonFgBrush" Color="#0B1306"/>
+
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#11181C"/>
+    <SolidColorBrush x:Key="TextMutedBrush" Color="#687076"/>
+    <SolidColorBrush x:Key="ConsoleTextBrush" Color="#1E293B"/>
+    <SolidColorBrush x:Key="DangerBrush" Color="#DC2626"/>
+    <SolidColorBrush x:Key="DangerBgBrush" Color="#FEE2E2"/>
+    <SolidColorBrush x:Key="DangerBorderBrush" Color="#FCA5A5"/>
+    <SolidColorBrush x:Key="WarningBrush" Color="#D97706"/>
+    <SolidColorBrush x:Key="BadgeBgBrush" Color="#E4F7D0"/>
+
+    <LinearGradientBrush x:Key="AccentGreenGradient" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#9EF048" Offset="0"/>
+        <GradientStop Color="#7BD922" Offset="1"/>
+    </LinearGradientBrush>
+
+</ResourceDictionary>

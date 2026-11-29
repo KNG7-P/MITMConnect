@@ -3,7 +3,16 @@ name: Build and Release
 on:
   push:
     tags:
-      - 'v*' # Trigger the workflow when a tag like v1.2.0 is pushed
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to publish (e.g. v1.3.0)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -16,29 +25,30 @@ jobs:
       - name: Setup .NET 8
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
-
-      - name: Publish Self-Contained App
-        run: |
-          dotnet publish MITMConnect/MITMConnect.csproj -c Release -r win-x64 --self-contained true
-
-      - name: Create Portable Zip
-        run: |
-          Compress-Archive -Path "MITMConnect/bin/Release/net8.0-windows/win-x64/publish/*" -DestinationPath "mitm-connect-portable-${{ github.ref_name }}.zip"
+          dotnet-version: '8.0.x'
 
       - name: Install Inno Setup
+        shell: pwsh
         run: |
-          choco install innosetup
+          $candidates = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "${env:ProgramFiles}\Inno Setup 6\ISCC.exe"
+          )
+          if (-not ($candidates | Where-Object { Test-Path $_ })) {
+            choco install innosetup -y
+          }
 
-      - name: Compile Inno Setup Installer
+      - name: Build x64 & x86 (Portable with/without .NET + Installers)
+        shell: pwsh
         run: |
-          iscc mitm.iss
+          .\tools\build-all.ps1 -Arch all -AllVariants
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
           files: |
-            Output/mitm-connect-setup-*.exe
-            mitm-connect-portable-${{ github.ref_name }}.zip
+            dist/*.exe
+            dist/*.zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

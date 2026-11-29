@@ -1,0 +1,82 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+
+    <sys:String x:Key="Loc_NavDashboard">Dashboard</sys:String>
+    <sys:String x:Key="Loc_NavGoogleIp">Google IP Switcher</sys:String>
+    <sys:String x:Key="Loc_NavDns">DNS Switcher</sys:String>
+    <sys:String x:Key="Loc_NavLogs">System Logs</sys:String>
+    <sys:String x:Key="Loc_NavSettings">Settings</sys:String>
+    <sys:String x:Key="Loc_NavConfig">JSON Config</sys:String>
+    <sys:String x:Key="Loc_NavDiagnostics">Diagnostics</sys:String>
+    <sys:String x:Key="Loc_TelegramSupport">Telegram Support</sys:String>
+
+    <sys:String x:Key="Loc_TunnelTitle">MITM Domain Fronting</sys:String>
+    <sys:String x:Key="Loc_TunnelSub">Local TLS Decryption &amp; SNI Repack</sys:String>
+    <sys:String x:Key="Loc_Connect">CONNECT</sys:String>
+    <sys:String x:Key="Loc_Connected">CONNECTED</sys:String>
+    <sys:String x:Key="Loc_Connecting">CONNECTING</sys:String>
+    <sys:String x:Key="Loc_Download">DOWNLOAD</sys:String>
+    <sys:String x:Key="Loc_Upload">UPLOAD</sys:String>
+    <sys:String x:Key="Loc_Latency">LATENCY</sys:String>
+    <sys:String x:Key="Loc_TcpHandshake">TCP Handshake</sys:String>
+
+    <sys:String x:Key="Loc_SmartSelect">SMART SELECT</sys:String>
+    <sys:String x:Key="Loc_TestAll">TEST ALL</sys:String>
+    <sys:String x:Key="Loc_TestAllDns">TEST ALL DNS</sys:String>
+    <sys:String x:Key="Loc_Apply">APPLY</sys:String>
+    <sys:String x:Key="Loc_Active">ACTIVE</sys:String>
+    <sys:String x:Key="Loc_CustomDoh">Custom DoH (IP):</sys:String>
+    <sys:String x:Key="Loc_ApplyCustom">APPLY CUSTOM</sys:String>
+
+    <sys:String x:Key="Loc_LogsTitle">System Console &amp; Xray Logs</sys:String>
+    <sys:String x:Key="Loc_ClearLogs">CLEAR LOGS</sys:String>
+
+    <sys:String x:Key="Loc_TunnelLogging">TUNNEL &amp; LOGGING</sys:String>
+    <sys:String x:Key="Loc_LocalProxyPort">Local Proxy Port</sys:String>
+    <sys:String x:Key="Loc_CoreLogLevel">Core Log Level</sys:String>
+    <sys:String x:Key="Loc_EnableGoogleIp">Enable Google IP Switcher Tab</sys:String>
+    <sys:String x:Key="Loc_DnsQueryLog">DNS Query Logging</sys:String>
+    <sys:String x:Key="Loc_AccessLog">Access Connection Logging (access.log)</sys:String>
+
+    <sys:String x:Key="Loc_AppearanceStartup">APPEARANCE, WINDOW &amp; STARTUP</sys:String>
+    <sys:String x:Key="Loc_Language">Language</sys:String>
+    <sys:String x:Key="Loc_DarkTheme">Dark Theme</sys:String>
+    <sys:String x:Key="Loc_CloseBehavior">Close Button Behavior</sys:String>
+    <sys:String x:Key="Loc_MinimizeToTray">Minimize to System Tray</sys:String>
+    <sys:String x:Key="Loc_StartWithWindows">Start with Windows</sys:String>
+    <sys:String x:Key="Loc_StartMinimized">Start Minimized to Tray</sys:String>
+    <sys:String x:Key="Loc_AutoConnect">Auto-Connect on Launch</sys:String>
+
+    <sys:String x:Key="Loc_CertSection">ROOT CA CERTIFICATE (10-YEAR VALIDITY)</sys:String>
+    <sys:String x:Key="Loc_CertStatus">Status</sys:String>
+    <sys:String x:Key="Loc_CertExpires">Expires</sys:String>
+    <sys:String x:Key="Loc_CertThumbprint">Thumbprint</sys:String>
+    <sys:String x:Key="Loc_CertInstallRepair">INSTALL / REPAIR</sys:String>
+    <sys:String x:Key="Loc_CertRegenerate">REGENERATE (10Y)</sys:String>
+    <sys:String x:Key="Loc_CertUninstall">UNINSTALL CERT</sys:String>
+    <sys:String x:Key="Loc_ApplySettings">APPLY TUNNEL SETTINGS</sys:String>
+
+    <sys:String x:Key="Loc_RestoreDefault">RESTORE DEFAULT</sys:String>
+    <sys:String x:Key="Loc_UpdateFromGithub">UPDATE FROM GITHUB</sys:String>
+    <sys:String x:Key="Loc_SaveJson">SAVE JSON</sys:String>
+
+    <sys:String x:Key="Loc_DiagTitle">SYSTEM DIAGNOSTICS</sys:String>
+    <sys:String x:Key="Loc_DiagCore">Xray Core Binary</sys:String>
+    <sys:String x:Key="Loc_DiagPort">Local Port Availability</sys:String>
+    <sys:String x:Key="Loc_DiagCert">Root CA Certificate</sys:String>
+    <sys:String x:Key="Loc_DiagProxy">Windows Proxy Registry</sys:String>
+    <sys:String x:Key="Loc_DiagInternet">Internet Connectivity</sys:String>
+    <sys:String x:Key="Loc_AutoFix">AUTO-FIX ISSUES</sys:String>
+    <sys:String x:Key="Loc_DiagnoseNow">DIAGNOSE NOW</sys:String>
+
+    <sys:String x:Key="Loc_CloseTitle">Close MITMConnect</sys:String>
+    <sys:String x:Key="Loc_CloseSub">What would you like to do?</sys:String>
+    <sys:String x:Key="Loc_CloseMinTitle">Minimize to Tray</sys:String>
+    <sys:String x:Key="Loc_CloseMinSub">Keep MITMConnect running in the background</sys:String>
+    <sys:String x:Key="Loc_CloseExitTitle">Close completely</sys:String>
+    <sys:String x:Key="Loc_CloseExitSub">Disconnect the tunnel and exit MITMConnect</sys:String>
+    <sys:String x:Key="Loc_RememberChoice">Remember my choice, don't ask again</sys:String>
+    <sys:String x:Key="Loc_Cancel">Cancel</sys:String>
+
+</ResourceDictionary>
