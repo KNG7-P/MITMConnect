@@ -38,7 +38,7 @@ jobs:
             choco install innosetup -y
           }
 
-      - name: Build x64 & x86 (Portable with/without .NET + Installers)
+      - name: Build x64 & x86 (Portable + Setup with/without .NET + SHA256SUMS)
         shell: pwsh
         run: |
           .\tools\build-all.ps1 -Arch all -AllVariants
@@ -50,5 +50,6 @@ jobs:
           files: |
             dist/*.exe
             dist/*.zip
+            dist/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

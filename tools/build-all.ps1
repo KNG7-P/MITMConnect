@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Builds Portable archives and Inno Setup installers for MITMConnect (x64 and x86, with-dotnet and without-dotnet).
+    Builds Portable archives, Inno Setup installers (x64/x86, with/without .NET), and SHA256SUMS.txt for MITMConnect.
 #>
 param(
     [ValidateSet('all', 'x64', 'x86')]
@@ -61,12 +61,14 @@ $variants = if ($AllVariants) {
     @($false)
 }
 
+$producedFiles = New-Object System.Collections.Generic.List[string]
+
 foreach ($targetArch in $architectures) {
     $rid = "win-$targetArch"
     foreach ($isFd in $variants) {
-        $variantTag = if ($isFd) { 'without_dotnet' } else { 'with_dotnet' }
+        $variantSuffix = if ($isFd) { '_without_dotnet' } else { '' }
         $selfContained = if ($isFd) { 'false' } else { 'true' }
-        $baseName = "MITMConnect_v${version}_Portable_${targetArch}_${variantTag}"
+        $baseName = "MITMConnect_v${version}_Portable_${targetArch}${variantSuffix}"
         $stagingDir = Join-Path $distDir $baseName
         $zipPath = Join-Path $distDir "$baseName.zip"
 
@@ -80,15 +82,30 @@ foreach ($targetArch in $architectures) {
         if (-not $SkipPortable) {
             Write-Host "Creating $zipPath..." -ForegroundColor Gray
             [System.IO.Compression.ZipFile]::CreateFromDirectory($stagingDir, $zipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+            $producedFiles.Add($zipPath)
         }
 
-        if (-not $SkipInstaller -and -not $isFd) {
-            $setupName = "MITMConnect_v${version}_Setup_${targetArch}"
+        if (-not $SkipInstaller) {
+            $setupName = "MITMConnect_v${version}_Setup_${targetArch}${variantSuffix}"
+            $setupPath = Join-Path $distDir "$setupName.exe"
             Write-Host "Building installer $setupName.exe..." -ForegroundColor Green
             & $iscc "/DMyAppVersion=$version" "/DTargetArch=$targetArch" "/DSourcePath=$stagingDir" "/DOutputDir=$distDir" "/DOutputBaseFilename=$setupName" $issFile
             if ($LASTEXITCODE -ne 0) { throw "ISCC failed for $setupName" }
+            $producedFiles.Add($setupPath)
         }
     }
+}
+
+if ($producedFiles.Count -gt 0) {
+    $shaPath = Join-Path $distDir 'SHA256SUMS.txt'
+    $lines = foreach ($f in $producedFiles) {
+        if (Test-Path $f) {
+            $hash = (Get-FileHash -Path $f -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $(Split-Path -Leaf $f)"
+        }
+    }
+    Set-Content -Path $shaPath -Value $lines -Encoding ASCII
+    Write-Host "Generated SHA256SUMS.txt" -ForegroundColor Gray
 }
 
 Write-Host "Done! Output in: $distDir" -ForegroundColor Cyan
